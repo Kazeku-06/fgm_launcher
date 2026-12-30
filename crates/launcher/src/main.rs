@@ -16,8 +16,8 @@
 
 mod cover;
 mod discord;
-mod embed;
 mod faker;
+mod rpc;
 mod settings;
 mod tray;
 mod ui;
@@ -191,21 +191,15 @@ impl App {
             prev.stop();
         }
 
-        // Clone the data we need before any mutable borrows.
-        let (game_name, exe) = {
+        let (game_name, client_id, exe) = {
             let game = &self.games[idx];
-            let exe = match game.primary_exe() {
-                Some(e) => e.to_owned(),
-                None => {
-                    let msg = format!("No executable found for \"{}\"", game.name);
-                    self.set_status(&msg, true);
-                    return;
-                }
-            };
-            (game.name.clone(), exe)
+            let exe = game.primary_exe()
+                .unwrap_or("game.exe")
+                .to_owned();
+            (game.name.clone(), game.id.clone(), exe)
         };
 
-        match FakeGame::start(&game_name, &exe) {
+        match FakeGame::start(&game_name, &client_id, &exe) {
             Ok(fg) => {
                 self.set_status(&format!("▶  Now playing: {game_name}"), false);
                 self.settings.last_game = Some(game_name);
@@ -259,14 +253,6 @@ impl eframe::App for App {
                 Some(TrayEvent::StopGame) => self.stop_game(),
                 Some(TrayEvent::Quit) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 None => {}
-            }
-        }
-
-        // Check if the active fake process is still alive (watchdog).
-        if let Some(fg) = &mut self.active {
-            if !fg.is_alive() {
-                self.set_status("⚠  Fake process exited unexpectedly", true);
-                self.active = None;
             }
         }
 

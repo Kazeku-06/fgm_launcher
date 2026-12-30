@@ -14,7 +14,7 @@ egui            = "0.31"
 egui_extras     = { version = "0.31", features = ["image"] }
 image           = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
-# Networking — rustls avoids the OpenSSL system dependency on Linux
+# Networking
 reqwest         = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 # Serialization
@@ -37,12 +37,6 @@ tray-icon       = "0.19"
 
 # Startup with Windows (registry)
 winreg          = "0.52"
-
-windows = { version = "0.58", features = [
-    "Win32_Foundation",
-    "Win32_System_Threading",
-    "Win32_UI_WindowsAndMessaging",
-] }
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
