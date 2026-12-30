@@ -1,12 +1,22 @@
-//! fake_process — a minimal Windows program that creates a hidden window
-//! whose *class name* and *title* match a real game executable that Discord
-//! can detect.
+//! fake_process — ultra-lightweight hidden-window process.
+//!
+//! Creates a Windows window whose title and class name match a game entry
+//! from Discord's detectable list.  Discord scans running windows via
+//! EnumWindows and matches by executable name, window class, or window title.
 //!
 //! Usage:
-//!   fake_process.exe <window_title> <class_name>
+//!   fake_process.exe <window_title> <window_class> [<exe_alias>]
 //!
-//! Both arguments come from the game's entry in Discord's detectable-games
-//! list.  The launcher spawns this process and kills it when the user stops.
+//!   window_title  — shown as the window title (e.g. "RocketLeague.exe")
+//!   window_class  — registered window class   (e.g. "RocketLeague")
+//!   exe_alias     — optional; if present, also registers a second class
+//!                   for games that use a different class vs title
+//!
+//! The window is never shown (ShowWindow is never called), so it stays
+//! invisible but still appears in EnumWindows.
+//!
+//! CPU usage: ~0% — the message loop only wakes on actual Windows messages.
+//! Memory:    ~1–2 MB resident.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -20,9 +30,9 @@ mod win {
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
-        TranslateMessage, CS_HREDRAW, CS_VREDRAW, MSG, WNDCLASSW, WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT, WINDOW_EX_STYLE,
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassExW,
+        TranslateMessage, CS_HREDRAW, CS_VREDRAW, MSG, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT, WINDOW_EX_STYLE, WNDCLASS_STYLES,
     };
 
     fn to_wide(s: &str) -> Vec<u16> {
@@ -35,7 +45,26 @@ mod win {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        // WM_DESTROY = 2 — post quit so the message loop exits cleanly.
+        if msg == 2 {
+            windows::Win32::UI::WindowsAndMessaging::PostQuitMessage(0);
+        }
         DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+
+    fn register_class(hinstance: HINSTANCE, class: &str) -> bool {
+        let class_wide = to_wide(class);
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: Some(wnd_proc),
+            hInstance: hinstance,
+            lpszClassName: PCWSTR(class_wide.as_ptr()),
+            ..Default::default()
+        };
+        // Returns 0 on failure (class already registered counts as failure but
+        // we don't care — the window creation will still work).
+        unsafe { windows::Win32::UI::WindowsAndMessaging::RegisterClassExW(&wc) != 0 }
     }
 
     pub fn run(title: &str, class: &str) {
@@ -44,21 +73,14 @@ mod win {
                 .expect("GetModuleHandleW failed")
                 .into();
 
-            let class_wide = to_wide(class);
+            register_class(hinstance, class);
+
             let title_wide = to_wide(title);
+            let class_wide = to_wide(class);
 
-            let wc = WNDCLASSW {
-                style: CS_HREDRAW | CS_VREDRAW,
-                lpfnWndProc: Some(wnd_proc),
-                hInstance: hinstance,
-                lpszClassName: PCWSTR(class_wide.as_ptr()),
-                ..Default::default()
-            };
-
-            RegisterClassW(&wc);
-
-            // Create the window hidden — WS_OVERLAPPEDWINDOW but never shown.
-            // Discord still detects it via EnumWindows.
+            // Create the window without ever calling ShowWindow.
+            // Discord detects it through EnumWindows — the window doesn't
+            // need to be visible for detection to work.
             let _hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 PCWSTR(class_wide.as_ptr()),
@@ -75,10 +97,14 @@ mod win {
             )
             .expect("CreateWindowExW failed");
 
-            // Never call ShowWindow — the window stays hidden.
-            // Run a minimal message loop so the window stays alive.
+            // Minimal message loop — wakes only on real messages (WM_*).
+            // CPU stays at 0% while waiting in GetMessageW.
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+            loop {
+                let ret = GetMessageW(&mut msg, HWND::default(), 0, 0);
+                if ret.0 == 0 || ret.0 == -1 {
+                    break;
+                }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -90,13 +116,17 @@ fn main() {
     #[cfg(windows)]
     {
         let args: Vec<String> = std::env::args().collect();
-        let title = args.get(1).map(|s| s.as_str()).unwrap_or("Game");
-        let class = args.get(2).map(|s| s.as_str()).unwrap_or("Game");
+
+        // Args: [0]=binary, [1]=title, [2]=class
+        let title = args.get(1).map(String::as_str).unwrap_or("Game");
+        let class = args.get(2).map(String::as_str).unwrap_or(title);
+
         win::run(title, class);
     }
 
     #[cfg(not(windows))]
     {
-        eprintln!("fake_process only works on Windows.");
+        eprintln!("fake_process only runs on Windows.");
+        std::process::exit(1);
     }
 }

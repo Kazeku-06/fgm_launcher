@@ -1,31 +1,39 @@
 //! fgm-launcher — Discord fake game presence launcher.
+//!
+//! Architecture:
+//!   main.rs          — App state, eframe glue, top-level render loop
+//!   discord.rs       — Fetch + cache Discord detectable-games list
+//!   faker.rs         — Spawn / kill fake_process child
+//!   cover.rs         — Async cover art loader
+//!   settings.rs      — Persistent user settings + startup registry
+//!   tray.rs          — System tray icon
+//!   ui/theme.rs      — Colour palette + egui visuals
+//!   ui/widgets.rs    — Reusable widget helpers
+//!   ui/game_list.rs  — Virtualised scrollable game list
+//!   ui/settings_panel.rs — Settings drawer
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cover;
 mod discord;
 mod faker;
+mod settings;
+mod tray;
+mod ui;
 
+use cover::CoverCache;
 use discord::Game;
 use faker::FakeGame;
 use fuzzy_matcher::{skim::SkimMatcherV2, FuzzyMatcher};
+use settings::Settings;
+use tray::{TrayEvent, TrayHandle};
+use ui::theme;
 
-use eframe::egui::{self, Color32, FontId, RichText, Stroke, Vec2};
+use eframe::egui::{self, FontId, RichText};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-// ── Palette ─────────────────────────────────────────────────────────────────
-
-const BG: Color32 = Color32::from_rgb(18, 18, 24);
-const SURFACE: Color32 = Color32::from_rgb(28, 28, 38);
-const SURFACE2: Color32 = Color32::from_rgb(38, 38, 52);
-const ACCENT: Color32 = Color32::from_rgb(88, 101, 242); // Discord blurple
-const ACCENT_HOVER: Color32 = Color32::from_rgb(110, 124, 255);
-const TEXT: Color32 = Color32::from_rgb(220, 221, 222);
-const TEXT_MUTED: Color32 = Color32::from_rgb(120, 120, 140);
-const SUCCESS: Color32 = Color32::from_rgb(59, 165, 93);
-const DANGER: Color32 = Color32::from_rgb(237, 66, 69);
-
-// ── App state ────────────────────────────────────────────────────────────────
+// ── Load state ────────────────────────────────────────────────────────────────
 
 #[derive(Default)]
 enum LoadState {
@@ -36,74 +44,145 @@ enum LoadState {
     Error(String),
 }
 
+// ── App ───────────────────────────────────────────────────────────────────────
+
 struct App {
+    // Data
     load_state: Arc<Mutex<LoadState>>,
     games: Vec<Game>,
-    search: String,
-    filtered: Vec<usize>, // indices into `games`
-    active: Option<FakeGame>,
-    status_msg: Option<(String, bool)>, // (message, is_error)
-    scroll_to_top: bool,
-}
+    filtered: Vec<usize>,
 
-impl Default for App {
-    fn default() -> Self {
-        Self {
-            load_state: Arc::new(Mutex::new(LoadState::Idle)),
-            games: Vec::new(),
-            search: String::new(),
-            filtered: Vec::new(),
-            active: None,
-            status_msg: None,
-            scroll_to_top: false,
-        }
-    }
+    // Search
+    search: String,
+    scroll_to_top: bool,
+
+    // Active fake game
+    active: Option<FakeGame>,
+
+    // UI state
+    status_msg: Option<(String, bool)>, // (text, is_error)
+    show_settings: bool,
+    settings: Settings,
+
+    // Cover art
+    covers: CoverCache,
+
+    // Tray (Option because creation can fail on headless envs)
+    tray: Option<TrayHandle>,
+
+    // Track whether the window is currently visible
+    window_visible: bool,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        setup_fonts(&cc.egui_ctx);
-        let mut app = App::default();
+        theme::apply(&cc.egui_ctx);
+
+        let settings = Settings::load();
+
+        let tray = TrayHandle::new()
+            .map_err(|e| log::warn!("Tray unavailable: {e}"))
+            .ok();
+
+        let mut app = Self {
+            load_state: Arc::new(Mutex::new(LoadState::Idle)),
+            games: Vec::new(),
+            filtered: Vec::new(),
+            search: String::new(),
+            scroll_to_top: false,
+            active: None,
+            status_msg: None,
+            show_settings: false,
+            settings,
+            covers: CoverCache::new(),
+            tray,
+            window_visible: true,
+        };
+
         app.start_load();
         app
     }
+
+    // ── Background game-list load ─────────────────────────────────────────────
 
     fn start_load(&mut self) {
         let state = Arc::clone(&self.load_state);
         *state.lock().unwrap() = LoadState::Loading;
         thread::spawn(move || {
             let result = discord::fetch_games();
-            let mut s = state.lock().unwrap();
-            *s = match result {
-                Ok(games) => LoadState::Done(games),
+            *state.lock().unwrap() = match result {
+                Ok(g) => LoadState::Done(g),
                 Err(e) => LoadState::Error(e),
             };
         });
     }
 
+    fn force_refresh(&mut self) {
+        let state = Arc::clone(&self.load_state);
+        *state.lock().unwrap() = LoadState::Loading;
+        thread::spawn(move || {
+            let result = discord::force_refresh();
+            *state.lock().unwrap() = match result {
+                Ok(g) => LoadState::Done(g),
+                Err(e) => LoadState::Error(e),
+            };
+        });
+        self.set_status("Refreshing game list…", false);
+    }
+
+    fn poll_load(&mut self) -> bool {
+        let mut state = self.load_state.lock().unwrap();
+        let still_loading = matches!(*state, LoadState::Loading);
+
+        if matches!(*state, LoadState::Done(_) | LoadState::Error(_)) {
+            match std::mem::replace(&mut *state, LoadState::Idle) {
+                LoadState::Done(games) => {
+                    self.games = games;
+                    self.rebuild_filter();
+                    self.set_status(
+                        &format!("Loaded {} games", self.games.len()),
+                        false,
+                    );
+                }
+                LoadState::Error(e) => {
+                    self.set_status(&format!("Load failed: {e}"), true);
+                }
+                _ => {}
+            }
+        }
+
+        still_loading
+    }
+
+    // ── Filter ────────────────────────────────────────────────────────────────
+
     fn rebuild_filter(&mut self) {
-        if self.search.is_empty() {
+        if self.search.trim().is_empty() {
             self.filtered = (0..self.games.len()).collect();
             return;
         }
+
         let matcher = SkimMatcherV2::default();
-        let q = &self.search;
+        let q = self.search.trim();
+
         let mut scored: Vec<(i64, usize)> = self
             .games
             .iter()
             .enumerate()
             .filter_map(|(i, g)| {
                 matcher
-                    .fuzzy_match(&g.name, q)
-                    .map(|score| (score, i))
+                    .fuzzy_match(&g.search_corpus(), q)
+                    .map(|s| (s, i))
             })
             .collect();
+
         scored.sort_by(|a, b| b.0.cmp(&a.0));
         self.filtered = scored.into_iter().map(|(_, i)| i).collect();
     }
 
+    // ── Game actions ──────────────────────────────────────────────────────────
+
     fn launch(&mut self, idx: usize) {
-        // Stop any currently running fake game.
         if let Some(prev) = self.active.take() {
             prev.stop();
         }
@@ -112,328 +191,325 @@ impl App {
         let exe = match game.primary_exe() {
             Some(e) => e.to_owned(),
             None => {
-                self.status_msg = Some((
-                    format!("No detectable executable for \"{}\"", game.name),
+                self.set_status(
+                    &format!("No executable found for \"{}\"", game.name),
                     true,
-                ));
+                );
                 return;
             }
         };
 
         match FakeGame::start(&game.name, &exe) {
             Ok(fg) => {
-                self.status_msg = Some((
-                    format!("▶  Now playing: {}", game.name),
-                    false,
-                ));
+                self.set_status(&format!("▶  Now playing: {}", game.name), false);
+                self.settings.last_game = Some(game.name.clone());
+                self.settings.save();
+                if let Some(tray) = &self.tray {
+                    tray.set_game_active(true);
+                }
                 self.active = Some(fg);
             }
-            Err(e) => {
-                self.status_msg = Some((e, true));
-            }
+            Err(e) => self.set_status(&e, true),
         }
     }
 
-    fn stop(&mut self) {
+    fn stop_game(&mut self) {
         if let Some(fg) = self.active.take() {
             let name = fg.game_name.clone();
             fg.stop();
-            self.status_msg = Some((format!("⏹  Stopped: {}", name), false));
+            self.set_status(&format!("⏹  Stopped: {name}"), false);
+            if let Some(tray) = &self.tray {
+                tray.set_game_active(false);
+            }
         }
+    }
+
+    // ── Status ────────────────────────────────────────────────────────────────
+
+    fn set_status(&mut self, msg: &str, is_error: bool) {
+        self.status_msg = Some((msg.to_owned(), is_error));
     }
 }
 
-// ── Font setup ───────────────────────────────────────────────────────────────
-
-fn setup_fonts(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
-    style.text_styles.insert(
-        egui::TextStyle::Body,
-        FontId::proportional(14.0),
-    );
-    style.text_styles.insert(
-        egui::TextStyle::Button,
-        FontId::proportional(13.5),
-    );
-    style.text_styles.insert(
-        egui::TextStyle::Heading,
-        FontId::proportional(20.0),
-    );
-    style.text_styles.insert(
-        egui::TextStyle::Small,
-        FontId::proportional(11.5),
-    );
-    ctx.set_style(style);
-}
-
-// ── eframe impl ──────────────────────────────────────────────────────────────
+// ── eframe::App impl ─────────────────────────────────────────────────────────
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        // Keep theme applied every frame (handles system theme changes).
+        theme::apply(ctx);
+
         // Poll background load.
-        {
-            let mut state = self.load_state.lock().unwrap();
-            if matches!(*state, LoadState::Done(_) | LoadState::Error(_)) {
-                match std::mem::replace(&mut *state, LoadState::Idle) {
-                    LoadState::Done(games) => {
-                        self.games = games;
-                        self.rebuild_filter();
-                    }
-                    LoadState::Error(e) => {
-                        self.status_msg = Some((format!("Failed to load games: {e}"), true));
-                    }
-                    _ => {}
+        if self.poll_load() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(150));
+        }
+
+        // Poll tray events.
+        if let Some(tray) = &self.tray {
+            match tray.poll() {
+                Some(TrayEvent::Show) => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    self.window_visible = true;
                 }
-            }
-            let still_loading = matches!(*state, LoadState::Loading);
-            drop(state);
-            if still_loading {
-                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                Some(TrayEvent::StopGame) => self.stop_game(),
+                Some(TrayEvent::Quit) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                None => {}
             }
         }
 
-        // Apply dark theme.
-        apply_theme(ctx);
+        // Check if the active fake process is still alive (watchdog).
+        if let Some(fg) = &mut self.active {
+            if !fg.is_alive() {
+                self.set_status("⚠  Fake process exited unexpectedly", true);
+                self.active = None;
+            }
+        }
 
+        // ── Handle close (minimize to tray if setting enabled) ────────────────
+        let close_requested = ctx.input(|i| i.viewport().close_requested());
+        if close_requested && self.settings.minimize_to_tray && self.tray.is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.window_visible = false;
+            return;
+        }
+
+        // ── Main layout ───────────────────────────────────────────────────────
         egui::CentralPanel::default()
-            .frame(egui::Frame::default().fill(BG))
+            .frame(egui::Frame::default().fill(theme::BG))
             .show(ctx, |ui| {
-                ui.add_space(12.0);
-
-                // ── Header ──────────────────────────────────────────────
-                ui.horizontal(|ui| {
-                    ui.add_space(16.0);
-                    ui.label(
-                        RichText::new("FGM Launcher")
-                            .font(FontId::proportional(22.0))
-                            .color(TEXT)
-                            .strong(),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add_space(16.0);
-                        if self.active.is_some() {
-                            ui.label(
-                                RichText::new("● LIVE")
-                                    .font(FontId::proportional(12.0))
-                                    .color(SUCCESS),
-                            );
-                        }
-                    });
-                });
-
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(10.0);
-
-                // ── Status bar ──────────────────────────────────────────
-                if let Some((msg, is_err)) = &self.status_msg {
-                    let color = if *is_err { DANGER } else { SUCCESS };
-                    ui.horizontal(|ui| {
-                        ui.add_space(16.0);
-                        ui.label(RichText::new(msg).color(color).small());
-                    });
-                    ui.add_space(6.0);
+                // Settings panel slides in as a side panel.
+                if self.show_settings {
+                    render_settings_overlay(ui, &mut self.settings, &mut self.show_settings);
+                    return;
                 }
 
-                // ── Active game card ────────────────────────────────────
-                if let Some(fg) = &self.active {
-                    ui.horizontal(|ui| {
-                        ui.add_space(16.0);
-                        egui::Frame::default()
-                            .fill(SURFACE2)
-                            .rounding(8.0)
-                            .stroke(Stroke::new(1.0, SUCCESS))
-                            .inner_margin(egui::Margin::symmetric(12, 8))
-                            .show(ui, |ui| {
-                                ui.set_min_width(ui.available_width() - 32.0);
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(format!("🎮  {}", fg.game_name))
-                                            .color(TEXT)
-                                            .strong(),
-                                    );
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if styled_button(ui, "Stop", DANGER).clicked() {
-                                                self.stop();
-                                            }
-                                        },
-                                    );
-                                });
-                            });
-                    });
-                    ui.add_space(10.0);
-                }
-
-                // ── Loading indicator ───────────────────────────────────
-                let is_loading = matches!(
-                    *self.load_state.lock().unwrap(),
-                    LoadState::Loading
-                );
-                if is_loading {
-                    ui.horizontal(|ui| {
-                        ui.add_space(16.0);
-                        ui.spinner();
-                        ui.label(RichText::new("  Fetching game list…").color(TEXT_MUTED));
-                    });
-                    ui.add_space(8.0);
-                }
-
-                // ── Search bar ──────────────────────────────────────────
-                ui.horizontal(|ui| {
-                    ui.add_space(16.0);
-                    let search_resp = ui.add(
-                        egui::TextEdit::singleline(&mut self.search)
-                            .hint_text("🔍  Search games…")
-                            .desired_width(ui.available_width() - 32.0)
-                            .font(FontId::proportional(14.0))
-                            .text_color(TEXT),
-                    );
-                    if search_resp.changed() {
-                        self.rebuild_filter();
-                        self.scroll_to_top = true;
-                    }
-                });
-
-                ui.add_space(6.0);
-
-                // Game count
-                ui.horizontal(|ui| {
-                    ui.add_space(16.0);
-                    ui.label(
-                        RichText::new(format!("{} games", self.filtered.len()))
-                            .color(TEXT_MUTED)
-                            .small(),
-                    );
-                });
-
-                ui.add_space(6.0);
-
-                // ── Game list ───────────────────────────────────────────
-                let scroll = egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .id_salt("game_list");
-
-                let scroll = if self.scroll_to_top {
-                    self.scroll_to_top = false;
-                    scroll.vertical_scroll_offset(0.0)
-                } else {
-                    scroll
-                };
-
-                scroll.show(ui, |ui| {
-                    ui.add_space(4.0);
-                    let indices: Vec<usize> = self.filtered.clone();
-                    for idx in indices {
-                        let game = &self.games[idx];
-                        let is_active = self
-                            .active
-                            .as_ref()
-                            .map(|fg| fg.game_name == game.name)
-                            .unwrap_or(false);
-
-                        let launch_clicked = game_row(ui, game, is_active);
-                        if launch_clicked {
-                            self.launch(idx);
-                        }
-                    }
-                    ui.add_space(16.0);
-                });
+                render_main(ui, self, ctx);
             });
     }
 }
 
-// ── Game row widget ───────────────────────────────────────────────────────────
+// ── Main panel ────────────────────────────────────────────────────────────────
 
-/// Returns true if the launch button was clicked.
-fn game_row(ui: &mut egui::Ui, game: &Game, is_active: bool) -> bool {
-    let mut clicked = false;
+fn render_main(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
+    ui.add_space(14.0);
 
+    // ── Header row ────────────────────────────────────────────────────────────
     ui.horizontal(|ui| {
         ui.add_space(16.0);
+        ui.label(
+            RichText::new("FGM Launcher")
+                .font(theme::font_title())
+                .color(theme::TEXT)
+                .strong(),
+        );
 
-        let border_color = if is_active { SUCCESS } else { SURFACE2 };
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(16.0);
 
-        egui::Frame::default()
-            .fill(SURFACE)
-            .rounding(6.0)
-            .stroke(Stroke::new(1.0, border_color))
-            .inner_margin(egui::Margin::symmetric(12, 8))
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width() - 32.0);
-                ui.horizontal(|ui| {
-                    // Game name + exe hint
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(&game.name).color(TEXT).strong());
-                        if let Some(exe) = game.primary_exe() {
-                            ui.label(
-                                RichText::new(exe)
-                                    .color(TEXT_MUTED)
-                                    .font(FontId::proportional(11.0)),
-                            );
-                        }
-                    });
+            // Settings gear
+            if ui
+                .add(
+                    egui::Button::new(
+                        RichText::new("⚙").font(FontId::proportional(16.0)),
+                    )
+                    .fill(egui::Color32::TRANSPARENT)
+                    .frame(false),
+                )
+                .on_hover_text("Settings")
+                .clicked()
+            {
+                app.show_settings = true;
+            }
 
-                    ui.with_layout(
-                        egui::Layout::right_to_left(egui::Align::Center),
-                        |ui| {
-                            if is_active {
-                                ui.label(RichText::new("Playing").color(SUCCESS).small());
-                            } else if styled_button(ui, "Play", ACCENT).clicked() {
-                                clicked = true;
-                            }
-                        },
-                    );
-                });
+            // Refresh button
+            ui.add_space(4.0);
+            if ui
+                .add(
+                    egui::Button::new(
+                        RichText::new("↺").font(FontId::proportional(16.0)),
+                    )
+                    .fill(egui::Color32::TRANSPARENT)
+                    .frame(false),
+                )
+                .on_hover_text("Refresh game list")
+                .clicked()
+            {
+                app.force_refresh();
+            }
+
+            ui.add_space(8.0);
+
+            // Live pill
+            if app.active.is_some() {
+                ui::widgets::status_pill(ui, "● LIVE", theme::SUCCESS);
+                ui.add_space(4.0);
+            }
+        });
+    });
+
+    ui.add_space(8.0);
+
+    // Thin accent line under header
+    let r = ui.available_rect_before_wrap();
+    ui.painter().hline(
+        r.x_range(),
+        r.top(),
+        egui::Stroke::new(2.0, theme::ACCENT_DIM),
+    );
+    ui.add_space(10.0);
+
+    // ── Status message ────────────────────────────────────────────────────────
+    if let Some((msg, is_err)) = &app.status_msg {
+        let color = if *is_err { theme::DANGER } else { theme::SUCCESS };
+        ui.horizontal(|ui| {
+            ui.add_space(16.0);
+            ui.label(
+                RichText::new(msg)
+                    .color(color)
+                    .font(theme::font_small()),
+            );
+        });
+        ui.add_space(6.0);
+    }
+
+    // ── Active game banner ────────────────────────────────────────────────────
+    if let Some(fg) = &app.active {
+        let elapsed = if app.settings.show_elapsed {
+            fg.elapsed_str()
+        } else {
+            String::new()
+        };
+        let name = fg.game_name.clone();
+
+        ui.horizontal(|ui| {
+            ui.add_space(16.0);
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width() - 16.0);
+                if ui::widgets::active_game_banner(ui, &name, &elapsed) {
+                    app.stop_game();
+                }
             });
+        });
+        ui.add_space(10.0);
+
+        // Request repaint to keep elapsed timer ticking.
+        if app.settings.show_elapsed {
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+    }
+
+    // ── Loading spinner ───────────────────────────────────────────────────────
+    if matches!(*app.load_state.lock().unwrap(), LoadState::Loading) {
+        ui.horizontal(|ui| {
+            ui.add_space(16.0);
+            ui.spinner();
+            ui.label(
+                RichText::new("  Fetching game list…")
+                    .color(theme::TEXT_MUTED)
+                    .font(theme::font_small()),
+            );
+        });
+        ui.add_space(6.0);
+    }
+
+    // ── Search bar ────────────────────────────────────────────────────────────
+    ui.horizontal(|ui| {
+        ui.add_space(16.0);
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut app.search)
+                .hint_text("🔍  Search games…")
+                .desired_width(ui.available_width() - 32.0)
+                .font(theme::font_body())
+                .text_color(theme::TEXT),
+        );
+        if resp.changed() {
+            app.rebuild_filter();
+            app.scroll_to_top = true;
+        }
     });
 
     ui.add_space(4.0);
-    clicked
+
+    // Count label
+    ui.horizontal(|ui| {
+        ui.add_space(16.0);
+        ui.label(
+            RichText::new(format!("{} games", app.filtered.len()))
+                .color(theme::TEXT_MUTED)
+                .font(theme::font_small()),
+        );
+    });
+
+    ui.add_space(6.0);
+
+    // ── Game list ─────────────────────────────────────────────────────────────
+    let active_name = app.active.as_ref().map(|fg| fg.game_name.as_str());
+
+    if let Some(idx) = ui::game_list::show(
+        ui,
+        &app.games,
+        &app.filtered,
+        active_name,
+        &app.covers,
+    ) {
+        app.launch(idx);
+    }
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// ── Settings overlay ─────────────────────────────────────────────────────────
 
-fn styled_button(ui: &mut egui::Ui, label: &str, color: Color32) -> egui::Response {
-    let btn = egui::Button::new(RichText::new(label).color(Color32::WHITE).strong())
-        .fill(color)
-        .min_size(Vec2::new(64.0, 28.0))
-        .rounding(6.0);
-    ui.add(btn)
-}
+fn render_settings_overlay(ui: &mut egui::Ui, settings: &mut Settings, open: &mut bool) {
+    ui.add_space(14.0);
+    ui.horizontal(|ui| {
+        ui.add_space(16.0);
+        // Back arrow
+        if ui
+            .add(
+                egui::Button::new(
+                    RichText::new("← Back").color(theme::TEXT_MUTED),
+                )
+                .fill(egui::Color32::TRANSPARENT)
+                .frame(false),
+            )
+            .clicked()
+        {
+            *open = false;
+            settings.save();
+            settings.apply_startup();
+        }
+    });
+    ui.add_space(10.0);
 
-fn apply_theme(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = BG;
-    visuals.panel_fill = BG;
-    visuals.widgets.noninteractive.bg_fill = SURFACE;
-    visuals.widgets.inactive.bg_fill = SURFACE;
-    visuals.widgets.hovered.bg_fill = SURFACE2;
-    visuals.widgets.active.bg_fill = ACCENT;
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
-    visuals.selection.bg_fill = ACCENT;
-    visuals.hyperlink_color = ACCENT_HOVER;
-    visuals.override_text_color = Some(TEXT);
-    // Subtle rounding across the board
-    visuals.window_rounding = 8.0.into();
-    visuals.widgets.noninteractive.rounding = 4.0.into();
-    visuals.widgets.inactive.rounding = 4.0.into();
-    visuals.widgets.hovered.rounding = 4.0.into();
-    visuals.widgets.active.rounding = 4.0.into();
-    ctx.set_visuals(visuals);
+    ui.horizontal(|ui| {
+        ui.add_space(16.0);
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width() - 16.0);
+            // Cache age info (None for now — could wire up later).
+            if ui::settings_panel::show(ui, settings, None) {
+                *open = false;
+                settings.save();
+                settings.apply_startup();
+            }
+        });
+    });
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
 fn main() -> eframe::Result<()> {
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("info"),
+    )
+    .init();
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("FGM Launcher")
-            .with_inner_size([520.0, 680.0])
-            .with_min_inner_size([400.0, 400.0])
-            .with_resizable(true),
+            .with_inner_size([540.0, 700.0])
+            .with_min_inner_size([420.0, 480.0])
+            .with_resizable(true)
+            .with_taskbar(true),
         ..Default::default()
     };
 

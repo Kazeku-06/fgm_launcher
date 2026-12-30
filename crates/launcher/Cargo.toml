@@ -8,19 +8,47 @@ name = "fgm-launcher"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "0.31", features = ["default"] }
-egui = "0.31"
-reqwest = { version = "0.12", features = ["blocking", "json"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-fuzzy-matcher = "0.3"
+# UI
+eframe          = { version = "0.31", features = ["default"] }
+egui            = "0.31"
+egui_extras     = { version = "0.31", features = ["image"] }
+image           = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+# Networking
+reqwest         = { version = "0.12", features = ["blocking", "json"] }
+
+# Serialization
+serde           = { version = "1", features = ["derive"] }
+serde_json      = "1"
+
+# Fuzzy search
+fuzzy-matcher   = "0.3"
+
+# Persistent cache & settings
+directories     = "5"
+
+# System tray
+tray-icon       = "0.19"
+
+# Startup with Windows (registry)
+winreg          = "0.52"
+
+# Logging
+log             = "0.4"
+env_logger      = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [build-dependencies]
-# embed manifest so the app doesn't trigger UAC and sets the window subsystem
 winres = "0.1"
+
+[profile.release]
+opt-level     = 3
+lto           = true
+codegen-units = 1
+strip         = true
