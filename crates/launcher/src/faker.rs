@@ -2,10 +2,10 @@
 //!
 //! Discord detects games by scanning running process names.
 //! Strategy:
-//!   1. Extract embedded fake_process.exe to %TEMP%\fgm\fake_process.exe
-//!   2. Copy it to %TEMP%\fgm\<game_exe_name>
+//!   1. Extract embedded fake_process.exe to same dir as fgm-launcher.exe
+//!   2. Copy it to <same_dir>\<game_exe_name>
 //!   3. Spawn the copy — it appears in Task Manager with the game's name
-//!   4. On stop, kill it and delete the temp copy
+//!   4. On stop, kill it and delete the named copy
 
 use crate::embed;
 use std::path::PathBuf;
@@ -16,53 +16,55 @@ pub struct FakeGame {
     child: Child,
     pub game_name: String,
     pub started_at: Instant,
-    temp_path: PathBuf,
+    game_exe_path: PathBuf,
 }
 
 impl FakeGame {
     pub fn start(game_name: &str, exe_name: &str) -> Result<Self, String> {
-        // Get the base helper (extracted from embedded bytes or side-by-side).
+        // Extract/locate the base helper binary.
         let helper = embed::helper_path()?;
 
-        // Build the per-game temp path: %TEMP%\fgm\<exe_name>
+        // Place the game-named copy in the same directory as fgm-launcher.exe.
+        // This avoids %TEMP% which AV software often blocks for new executables.
+        let launch_dir = std::env::current_exe()
+            .map_err(|e| format!("Cannot resolve own path: {e}"))?
+            .parent()
+            .ok_or("Cannot resolve launcher directory")?
+            .to_path_buf();
+
         let name = if exe_name.to_lowercase().ends_with(".exe") {
             exe_name.to_owned()
         } else {
             format!("{exe_name}.exe")
         };
 
-        let temp_path = std::env::temp_dir().join("fgm").join(&name);
+        let game_exe_path = launch_dir.join(&name);
 
-        if let Some(parent) = temp_path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("Cannot create temp dir: {e}"))?;
-        }
-
-        // Copy helper → game-named temp binary.
-        std::fs::copy(&helper, &temp_path)
-            .map_err(|e| format!("Cannot create game process copy: {e}"))?;
+        // Copy helper → <game>.exe
+        std::fs::copy(&helper, &game_exe_path)
+            .map_err(|e| format!("Cannot copy to {}: {e}", game_exe_path.display()))?;
 
         let class = strip_exe_suffix(exe_name);
 
         log::info!(
             "Spawning \"{}\" (class: \"{class}\") from {}",
             exe_name,
-            temp_path.display()
+            game_exe_path.display()
         );
 
-        let child = Command::new(&temp_path)
+        let child = Command::new(&game_exe_path)
             .arg(exe_name) // window title
             .arg(class)    // window class
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .map_err(|e| format!("Failed to spawn process: {e}"))?;
+            .map_err(|e| format!("Failed to spawn \"{exe_name}\": {e}"))?;
 
         Ok(Self {
             child,
             game_name: game_name.to_owned(),
             started_at: Instant::now(),
-            temp_path,
+            game_exe_path,
         })
     }
 
@@ -93,12 +95,12 @@ impl FakeGame {
     fn kill_inner(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        // Retry delete a few times — Windows holds the file briefly after exit.
-        for _ in 0..5 {
-            if std::fs::remove_file(&self.temp_path).is_ok() {
+        // Retry a few times — Windows holds the file briefly after process exits.
+        for _ in 0..8 {
+            if std::fs::remove_file(&self.game_exe_path).is_ok() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(150));
         }
         log::info!("Stopped: {}", self.game_name);
     }
