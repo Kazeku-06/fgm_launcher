@@ -16,6 +16,7 @@
 
 mod cover;
 mod discord;
+mod embed;
 mod faker;
 mod settings;
 mod tray;
@@ -54,7 +55,6 @@ struct App {
 
     // Search
     search: String,
-    scroll_to_top: bool,
 
     // Active fake game
     active: Option<FakeGame>,
@@ -67,11 +67,8 @@ struct App {
     // Cover art
     covers: CoverCache,
 
-    // Tray (Option because creation can fail on headless envs)
+    // Tray
     tray: Option<TrayHandle>,
-
-    // Track whether the window is currently visible
-    window_visible: bool,
 }
 
 impl App {
@@ -89,14 +86,12 @@ impl App {
             games: Vec::new(),
             filtered: Vec::new(),
             search: String::new(),
-            scroll_to_top: false,
             active: None,
             status_msg: None,
             show_settings: false,
             settings,
             covers: CoverCache::new(),
             tray,
-            window_visible: true,
         };
 
         app.start_load();
@@ -260,7 +255,6 @@ impl eframe::App for App {
                 Some(TrayEvent::Show) => {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                    self.window_visible = true;
                 }
                 Some(TrayEvent::StopGame) => self.stop_game(),
                 Some(TrayEvent::Quit) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -281,7 +275,6 @@ impl eframe::App for App {
         if close_requested && self.settings.minimize_to_tray && self.tray.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            self.window_visible = false;
             return;
         }
 
@@ -303,167 +296,210 @@ impl eframe::App for App {
 // ── Main panel ────────────────────────────────────────────────────────────────
 
 fn render_main(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
-    ui.add_space(14.0);
+    let w = ui.available_width();
 
-    // ── Header row ────────────────────────────────────────────────────────────
-    ui.horizontal(|ui| {
-        ui.add_space(16.0);
-        ui.label(
-            RichText::new("FGM Launcher")
-                .font(theme::font_title())
-                .color(theme::TEXT)
-                .strong(),
-        );
+    // ── Header bar ────────────────────────────────────────────────────────────
+    egui::Frame::default()
+        .fill(theme::SURFACE)
+        .inner_margin(egui::Margin { left: 16, right: 12, top: 10, bottom: 10 })
+        .show(ui, |ui| {
+            ui.set_min_width(w);
+            ui.horizontal(|ui| {
+                // Logo — monospace like web
+                ui.label(
+                    RichText::new("FGM.")
+                        .font(egui::FontId::monospace(16.0))
+                        .color(theme::TEXT)
+                        .strong(),
+                );
 
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(16.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new("⚙").font(FontId::proportional(14.0)).color(theme::TEXT_DIM),
+                            )
+                            .fill(egui::Color32::TRANSPARENT)
+                            .frame(false),
+                        )
+                        .on_hover_text("Settings")
+                        .clicked()
+                    {
+                        app.show_settings = true;
+                    }
 
-            // Settings gear
-            if ui
-                .add(
-                    egui::Button::new(
-                        RichText::new("⚙").font(FontId::proportional(16.0)),
-                    )
-                    .fill(egui::Color32::TRANSPARENT)
-                    .frame(false),
-                )
-                .on_hover_text("Settings")
-                .clicked()
-            {
-                app.show_settings = true;
-            }
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new("↺").font(FontId::proportional(14.0)).color(theme::TEXT_DIM),
+                            )
+                            .fill(egui::Color32::TRANSPARENT)
+                            .frame(false),
+                        )
+                        .on_hover_text("Refresh game list")
+                        .clicked()
+                    {
+                        app.force_refresh();
+                    }
 
-            // Refresh button
-            ui.add_space(4.0);
-            if ui
-                .add(
-                    egui::Button::new(
-                        RichText::new("↺").font(FontId::proportional(16.0)),
-                    )
-                    .fill(egui::Color32::TRANSPARENT)
-                    .frame(false),
-                )
-                .on_hover_text("Refresh game list")
-                .clicked()
-            {
-                app.force_refresh();
-            }
+                    ui.add_space(4.0);
 
-            ui.add_space(8.0);
-
-            // Live pill
-            if app.active.is_some() {
-                ui::widgets::status_pill(ui, "● LIVE", theme::SUCCESS);
-                ui.add_space(4.0);
-            }
+                    if app.active.is_some() {
+                        // Live dot + label
+                        let live_color = theme::SUCCESS;
+                        ui.label(
+                            RichText::new("LIVE")
+                                .color(live_color)
+                                .font(egui::FontId::monospace(10.0)),
+                        );
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::Vec2::splat(6.0), egui::Sense::hover(),
+                        );
+                        ui.painter().circle_filled(r.center(), 3.0, live_color);
+                        ui.add_space(2.0);
+                    }
+                });
+            });
         });
-    });
 
-    ui.add_space(8.0);
-
-    // Thin accent line under header
-    let r = ui.available_rect_before_wrap();
-    ui.painter().hline(
-        r.x_range(),
-        r.top(),
-        egui::Stroke::new(2.0_f32, theme::ACCENT_DIM),
-    );
-    ui.add_space(10.0);
-
-    // ── Status message ────────────────────────────────────────────────────────
-    if let Some((msg, is_err)) = &app.status_msg {
-        let color = if *is_err { theme::DANGER } else { theme::SUCCESS };
-        ui.horizontal(|ui| {
-            ui.add_space(16.0);
-            ui.label(
-                RichText::new(msg)
-                    .color(color)
-                    .font(theme::font_small()),
-            );
-        });
-        ui.add_space(6.0);
+    // Header bottom border
+    {
+        let r = ui.available_rect_before_wrap();
+        ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0_f32, theme::BORDER));
+        ui.add_space(1.0);
     }
 
     // ── Active game banner ────────────────────────────────────────────────────
     if let Some(fg) = &app.active {
-        let elapsed = if app.settings.show_elapsed {
-            fg.elapsed_str()
-        } else {
-            String::new()
-        };
-        let name = fg.game_name.clone();
+        let elapsed = if app.settings.show_elapsed { fg.elapsed_str() } else { String::new() };
+        let name    = fg.game_name.clone();
 
-        ui.horizontal(|ui| {
-            ui.add_space(16.0);
-            ui.vertical(|ui| {
-                ui.set_width(ui.available_width() - 16.0);
-                if ui::widgets::active_game_banner(ui, &name, &elapsed) {
-                    app.stop_game();
-                }
+        egui::Frame::default()
+            .fill(egui::Color32::from_rgba_unmultiplied(59, 165, 93, 15))
+            .inner_margin(egui::Margin { left: 16, right: 12, top: 9, bottom: 9 })
+            .show(ui, |ui| {
+                ui.set_min_width(w);
+                ui.horizontal(|ui| {
+                    // Pulsing dot
+                    let (r, _) = ui.allocate_exact_size(
+                        egui::Vec2::splat(8.0), egui::Sense::hover(),
+                    );
+                    ui.painter().circle_filled(r.center(), 3.5, theme::SUCCESS);
+
+                    ui.add_space(8.0);
+
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(&name).color(theme::TEXT).strong().font(theme::font_body()),
+                        );
+                        if !elapsed.is_empty() {
+                            ui.label(
+                                RichText::new(format!("Running {elapsed}"))
+                                    .color(theme::TEXT_MUTED)
+                                    .font(theme::font_small()),
+                            );
+                        }
+                    });
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui::widgets::btn_danger(ui, "Stop").clicked() {
+                            app.stop_game();
+                        }
+                    });
+                });
             });
-        });
-        ui.add_space(10.0);
 
-        // Request repaint to keep elapsed timer ticking.
+        // Border below banner
+        let r = ui.available_rect_before_wrap();
+        ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0_f32, theme::SUCCESS_DIM));
+        ui.add_space(1.0);
+
         if app.settings.show_elapsed {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
     }
 
-    // ── Loading spinner ───────────────────────────────────────────────────────
-    if matches!(*app.load_state.lock().unwrap(), LoadState::Loading) {
-        ui.horizontal(|ui| {
-            ui.add_space(16.0);
-            ui.spinner();
-            ui.label(
-                RichText::new("  Fetching game list…")
-                    .color(theme::TEXT_MUTED)
-                    .font(theme::font_small()),
-            );
-        });
-        ui.add_space(6.0);
+    // ── Status / loading ──────────────────────────────────────────────────────
+    let is_loading = matches!(*app.load_state.lock().unwrap(), LoadState::Loading);
+
+    if is_loading {
+        egui::Frame::default()
+            .fill(theme::SURFACE)
+            .inner_margin(egui::Margin { left: 16, right: 16, top: 7, bottom: 7 })
+            .show(ui, |ui| {
+                ui.set_min_width(w);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Fetching game list…")
+                            .color(theme::TEXT_MUTED)
+                            .font(theme::font_small()),
+                    );
+                });
+            });
+        let r = ui.available_rect_before_wrap();
+        ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0_f32, theme::BORDER));
+        ui.add_space(1.0);
+    } else if let Some((msg, is_err)) = &app.status_msg.clone() {
+        let color = if *is_err { theme::DANGER } else { theme::TEXT_DIM };
+        egui::Frame::default()
+            .inner_margin(egui::Margin { left: 16, right: 16, top: 5, bottom: 5 })
+            .show(ui, |ui| {
+                ui.set_min_width(w);
+                ui.label(RichText::new(msg).color(color).font(theme::font_small()));
+            });
+        let r = ui.available_rect_before_wrap();
+        ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0_f32, theme::BORDER));
+        ui.add_space(1.0);
     }
 
     // ── Search bar ────────────────────────────────────────────────────────────
-    ui.horizontal(|ui| {
-        ui.add_space(16.0);
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut app.search)
-                .hint_text("🔍  Search games…")
-                .desired_width(ui.available_width() - 32.0)
-                .font(theme::font_body())
-                .text_color(theme::TEXT),
-        );
-        if resp.changed() {
-            app.rebuild_filter();
-            app.scroll_to_top = true;
-        }
-    });
+    egui::Frame::default()
+        .fill(theme::BG)
+        .inner_margin(egui::Margin { left: 14, right: 14, top: 8, bottom: 0 })
+        .show(ui, |ui| {
+            ui.set_min_width(w);
+            egui::Frame::default()
+                .fill(theme::SURFACE)
+                .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+                .corner_radius(theme::cr(6))
+                .inner_margin(egui::Margin::symmetric(10, 7))
+                .show(ui, |ui| {
+                    ui.set_min_width(w - 28.0);
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut app.search)
+                            .hint_text("Search games…")
+                            .desired_width(f32::INFINITY)
+                            .font(theme::font_body())
+                            .text_color(theme::TEXT)
+                            .frame(false),
+                    );
+                    if resp.changed() {
+                        app.rebuild_filter();
+                    }
+                });
+        });
 
-    ui.add_space(4.0);
+    // Count
+    egui::Frame::default()
+        .inner_margin(egui::Margin { left: 16, right: 16, top: 5, bottom: 5 })
+        .show(ui, |ui| {
+            ui.set_min_width(w);
+            ui.label(
+                RichText::new(format!("{} games", app.filtered.len()))
+                    .color(theme::TEXT_DIM)
+                    .font(theme::font_small()),
+            );
+        });
 
-    // Count label
-    ui.horizontal(|ui| {
-        ui.add_space(16.0);
-        ui.label(
-            RichText::new(format!("{} games", app.filtered.len()))
-                .color(theme::TEXT_MUTED)
-                .font(theme::font_small()),
-        );
-    });
-
-    ui.add_space(6.0);
+    let r = ui.available_rect_before_wrap();
+    ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0_f32, theme::BORDER));
+    ui.add_space(1.0);
 
     // ── Game list ─────────────────────────────────────────────────────────────
     let active_name = app.active.as_ref().map(|fg| fg.game_name.as_str());
-
-    if let Some(idx) = ui::game_list::show(
-        ui,
-        &app.games,
-        &app.filtered,
-        active_name,
-        &app.covers,
-    ) {
+    if let Some(idx) = ui::game_list::show(ui, &app.games, &app.filtered, active_name, &app.covers) {
         app.launch(idx);
     }
 }
@@ -517,8 +553,8 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("FGM Launcher")
-            .with_inner_size([540.0, 700.0])
-            .with_min_inner_size([420.0, 480.0])
+            .with_inner_size([480.0, 680.0])
+            .with_min_inner_size([380.0, 480.0])
             .with_resizable(true)
             .with_taskbar(true),
         ..Default::default()

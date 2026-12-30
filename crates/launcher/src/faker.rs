@@ -1,56 +1,75 @@
-//! Spawns and manages the `fake_process` child binary.
+//! Spawns and manages the fake game process.
 //!
-//! fake_process.exe sits next to fgm-launcher.exe and accepts:
-//!   fake_process.exe <window_title> <window_class>
-//!
-//! It creates a hidden window and runs a message loop until killed.
+//! Discord detects games by scanning running process names.
+//! Strategy:
+//!   1. Extract embedded fake_process.exe to %TEMP%\fgm\fake_process.exe
+//!   2. Copy it to %TEMP%\fgm\<game_exe_name>
+//!   3. Spawn the copy — it appears in Task Manager with the game's name
+//!   4. On stop, kill it and delete the temp copy
 
+use crate::embed;
+use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 pub struct FakeGame {
     child: Child,
     pub game_name: String,
-    #[allow(dead_code)]
-    pub exe_name: String,
     pub started_at: Instant,
+    temp_path: PathBuf,
 }
 
 impl FakeGame {
-    /// Spawn fake_process.exe with the given exe/class name.
     pub fn start(game_name: &str, exe_name: &str) -> Result<Self, String> {
-        let helper = resolve_helper()?;
+        // Get the base helper (extracted from embedded bytes or side-by-side).
+        let helper = embed::helper_path()?;
 
-        // Strip .exe suffix → window class name.
+        // Build the per-game temp path: %TEMP%\fgm\<exe_name>
+        let name = if exe_name.to_lowercase().ends_with(".exe") {
+            exe_name.to_owned()
+        } else {
+            format!("{exe_name}.exe")
+        };
+
+        let temp_path = std::env::temp_dir().join("fgm").join(&name);
+
+        if let Some(parent) = temp_path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Cannot create temp dir: {e}"))?;
+        }
+
+        // Copy helper → game-named temp binary.
+        std::fs::copy(&helper, &temp_path)
+            .map_err(|e| format!("Cannot create game process copy: {e}"))?;
+
         let class = strip_exe_suffix(exe_name);
 
         log::info!(
-            "Spawning fake_process — title: \"{exe_name}\"  class: \"{class}\""
+            "Spawning \"{}\" (class: \"{class}\") from {}",
+            exe_name,
+            temp_path.display()
         );
 
-        let child = Command::new(&helper)
-            .arg(exe_name) // window title  (Discord matches this)
-            .arg(class)    // window class  (Discord also checks this)
-            // Suppress any console output from the child.
+        let child = Command::new(&temp_path)
+            .arg(exe_name) // window title
+            .arg(class)    // window class
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .map_err(|e| format!("Failed to spawn fake_process: {e}"))?;
+            .map_err(|e| format!("Failed to spawn process: {e}"))?;
 
         Ok(Self {
             child,
             game_name: game_name.to_owned(),
-            exe_name: exe_name.to_owned(),
             started_at: Instant::now(),
+            temp_path,
         })
     }
 
-    /// How long this fake game has been "running".
     pub fn elapsed(&self) -> Duration {
         self.started_at.elapsed()
     }
 
-    /// Formatted elapsed time — "1h 23m 45s".
     pub fn elapsed_str(&self) -> String {
         let secs = self.elapsed().as_secs();
         let h = secs / 3600;
@@ -63,20 +82,25 @@ impl FakeGame {
         }
     }
 
-    /// Kill the child and wait for it to exit cleanly.
     pub fn stop(mut self) {
         self.kill_inner();
+    }
+
+    pub fn is_alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
     }
 
     fn kill_inner(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        log::info!("Stopped fake game: {}", self.game_name);
-    }
-
-    /// Returns true if the child is still alive.
-    pub fn is_alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        // Retry delete a few times — Windows holds the file briefly after exit.
+        for _ in 0..5 {
+            if std::fs::remove_file(&self.temp_path).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        log::info!("Stopped: {}", self.game_name);
     }
 }
 
@@ -84,26 +108,6 @@ impl Drop for FakeGame {
     fn drop(&mut self) {
         self.kill_inner();
     }
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-fn resolve_helper() -> Result<std::path::PathBuf, String> {
-    let mut path = std::env::current_exe()
-        .map_err(|e| format!("Cannot resolve own path: {e}"))?;
-    path.set_file_name("fake_process.exe");
-
-    if path.exists() {
-        return Ok(path);
-    }
-
-    // During development cargo puts binaries in target/debug or target/release.
-    // Both binaries end up in the same directory, so this should always work.
-    Err(format!(
-        "fake_process.exe not found at {}\n\
-         Make sure both binaries are in the same folder.",
-        path.display()
-    ))
 }
 
 fn strip_exe_suffix(name: &str) -> &str {
