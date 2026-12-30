@@ -17,7 +17,6 @@ pub const TEXT_DIM: Color32    = Color32::from_rgb(72,  74,  90);
 pub const SUCCESS: Color32     = Color32::from_rgb(59, 165, 93);
 pub const SUCCESS_DIM: Color32 = Color32::from_rgb(40, 120, 65);
 pub const DANGER: Color32      = Color32::from_rgb(237, 66, 69);
-pub const WARN: Color32        = Color32::from_rgb(250, 166, 26);
 
 // ── Font IDs ──────────────────────────────────────────────────────────────────
 
@@ -25,7 +24,6 @@ pub fn font_title()  -> FontId { FontId::proportional(22.0) }
 pub fn font_body()   -> FontId { FontId::proportional(14.0) }
 pub fn font_small()  -> FontId { FontId::proportional(11.5) }
 pub fn font_button() -> FontId { FontId::proportional(13.5) }
-pub fn font_mono()   -> FontId { FontId::monospace(12.0) }
 
 fn cr(r: u8) -> CornerRadius { CornerRadius::same(r) }
 

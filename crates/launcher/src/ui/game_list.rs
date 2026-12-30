@@ -1,6 +1,6 @@
 //! The scrollable game list panel.
 
-use eframe::egui::{self, Color32, CornerRadius, FontId, RichText, Stroke, Ui, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Ui, Vec2};
 use crate::cover::{CoverCache, CoverState};
 use crate::discord::Game;
 use crate::ui::theme::*;

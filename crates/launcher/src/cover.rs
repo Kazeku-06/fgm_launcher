@@ -86,6 +86,7 @@ impl CoverCache {
     }
 
     /// Pre-warm covers for the first N visible games.
+    #[allow(dead_code)]
     pub fn prefetch(&self, ctx: &egui::Context, games: &[(&str, &str)]) {
         for (id, url) in games {
             self.get_or_fetch(ctx, id, url);

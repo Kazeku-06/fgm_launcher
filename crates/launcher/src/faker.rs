@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 pub struct FakeGame {
     child: Child,
     pub game_name: String,
+    #[allow(dead_code)]
     pub exe_name: String,
     pub started_at: Instant,
 }

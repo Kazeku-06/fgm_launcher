@@ -66,6 +66,7 @@ impl Game {
     }
 
     /// All non-launcher Windows exe names.
+    #[allow(dead_code)]
     pub fn all_exes(&self) -> Vec<&str> {
         self.executables
             .iter()

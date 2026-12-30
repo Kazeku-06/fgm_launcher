@@ -1,5 +1,6 @@
 //! System tray icon + context menu (Windows only).
 
+#[allow(dead_code)]
 pub enum TrayEvent {
     Show,
     StopGame,

@@ -93,6 +93,7 @@ pub fn cover_placeholder(ui: &mut Ui, game_name: &str, size: Vec2) {
 
 // ── Tooltip helper ────────────────────────────────────────────────────────────
 
+#[allow(dead_code)]
 pub fn with_tooltip(ui: &mut Ui, tip: &str, add_contents: impl FnOnce(&mut Ui) -> Response) {
     let resp = add_contents(ui);
     if resp.hovered() {
