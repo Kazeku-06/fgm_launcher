@@ -32,7 +32,7 @@ mod win {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassExW,
         TranslateMessage, CS_HREDRAW, CS_VREDRAW, MSG, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT, WINDOW_EX_STYLE, WNDCLASS_STYLES,
+        CW_USEDEFAULT, WINDOW_EX_STYLE,
     };
 
     fn to_wide(s: &str) -> Vec<u16> {
