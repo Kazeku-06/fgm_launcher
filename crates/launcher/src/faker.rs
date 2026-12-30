@@ -1,36 +1,72 @@
-//! Manages the Discord RPC session for a fake game.
+//! Spawns fake game process — mengikuti approach discord-fake-game-launcher:
 //!
-//! Alur:
-//!   1. Connect ke Discord IPC pipe
-//!   2. Handshake dengan client_id game yang dipilih
-//!   3. SET_ACTIVITY → Discord tampilkan game di profile
-//!   4. Stop → clear activity dan tutup koneksi
+//! 1. Extract fake_process.exe ke %APPDATA%\fgm\games\<game_id>\<game.exe>
+//! 2. Spawn dengan nama yang cocok — Discord detect via process name + visible window
+//!
+//! Path %APPDATA% dipakai karena tidak diblok AV (berbeda dengan %TEMP%)
 
-use crate::rpc::DiscordRpc;
+use crate::embed;
+use std::path::PathBuf;
+use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 pub struct FakeGame {
-    rpc: DiscordRpc,
+    child: Child,
     pub game_name: String,
     pub started_at: Instant,
+    game_exe_path: PathBuf,
 }
 
 impl FakeGame {
-    /// Mulai fake presence untuk game dengan client_id dan nama yang diberikan.
-    /// `client_id` adalah Discord application ID dari game — ini yang membuat
-    /// Discord menampilkan nama, icon, dan art game yang benar.
-    pub fn start(game_name: &str, client_id: &str, exe_name: &str) -> Result<Self, String> {
-        let mut rpc = DiscordRpc::connect(client_id)?;
+    pub fn start(game_name: &str, game_id: &str, exe_name: &str) -> Result<Self, String> {
+        let helper = embed::helper_path()?;
 
-        rpc.set_activity(game_name, exe_name)
-            .map_err(|e| format!("SET_ACTIVITY failed: {e}"))?;
+        // %APPDATA%\fgm\games\<game_id>\<exe_name>
+        // Sama persis dengan structure di project referensi
+        let appdata = std::env::var("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir());
 
-        log::info!("RPC active: {} (client_id: {})", game_name, client_id);
+        let game_dir = appdata
+            .join("fgm")
+            .join("games")
+            .join(game_id);
+
+        std::fs::create_dir_all(&game_dir)
+            .map_err(|e| format!("Cannot create game dir: {e}"))?;
+
+        // Pastikan nama binary ada .exe suffix
+        let binary_name = if exe_name.to_lowercase().ends_with(".exe") {
+            exe_name.to_owned()
+        } else {
+            format!("{exe_name}.exe")
+        };
+
+        let game_exe_path = game_dir.join(&binary_name);
+
+        // Copy helper ke path dengan nama game
+        std::fs::copy(&helper, &game_exe_path)
+            .map_err(|e| format!("Cannot copy to {}: {e}", game_exe_path.display()))?;
+
+        log::info!(
+            "Spawning \"{}\" from {}",
+            binary_name,
+            game_exe_path.display()
+        );
+
+        // Pass game name sebagai window title (seperti DummyGame di project referensi)
+        let child = Command::new(&game_exe_path)
+            .arg(game_name)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Failed to spawn \"{binary_name}\": {e}"))?;
 
         Ok(Self {
-            rpc,
+            child,
             game_name: game_name.to_owned(),
             started_at: Instant::now(),
+            game_exe_path,
         })
     }
 
@@ -51,8 +87,28 @@ impl FakeGame {
     }
 
     pub fn stop(mut self) {
-        let _ = self.rpc.clear_activity();
-        self.rpc.close();
-        log::info!("RPC stopped: {}", self.game_name);
+        self.kill_inner();
+    }
+
+    pub fn is_alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    fn kill_inner(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        for _ in 0..8 {
+            if std::fs::remove_file(&self.game_exe_path).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        log::info!("Stopped: {}", self.game_name);
+    }
+}
+
+impl Drop for FakeGame {
+    fn drop(&mut self) {
+        self.kill_inner();
     }
 }

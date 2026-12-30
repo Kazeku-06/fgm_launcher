@@ -16,6 +16,7 @@
 
 mod cover;
 mod discord;
+mod embed;
 mod faker;
 mod rpc;
 mod settings;
@@ -191,7 +192,7 @@ impl App {
             prev.stop();
         }
 
-        let (game_name, client_id, exe) = {
+        let (game_name, game_id, exe) = {
             let game = &self.games[idx];
             let exe = game.primary_exe()
                 .unwrap_or("game.exe")
@@ -199,7 +200,7 @@ impl App {
             (game.name.clone(), game.id.clone(), exe)
         };
 
-        match FakeGame::start(&game_name, &client_id, &exe) {
+        match FakeGame::start(&game_name, &game_id, &exe) {
             Ok(fg) => {
                 self.set_status(&format!("▶  Now playing: {game_name}"), false);
                 self.settings.last_game = Some(game_name);
@@ -253,6 +254,14 @@ impl eframe::App for App {
                 Some(TrayEvent::StopGame) => self.stop_game(),
                 Some(TrayEvent::Quit) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 None => {}
+            }
+        }
+
+        // Watchdog — cek apakah fake process masih hidup
+        if let Some(fg) = &mut self.active {
+            if !fg.is_alive() {
+                self.set_status("Fake process exited unexpectedly", true);
+                self.active = None;
             }
         }
 
