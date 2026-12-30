@@ -1,0 +1,129 @@
+---
+const features = [
+  {
+    icon: "⚡",
+    title: "2000+ games",
+    desc: "Pulled directly from Discord's official detectable-games API. Always up to date.",
+  },
+  {
+    icon: "🔍",
+    title: "Fuzzy search",
+    desc: "Find any game in milliseconds with smart fuzzy matching across names and executables.",
+  },
+  {
+    icon: "🪶",
+    title: "Zero overhead",
+    desc: "The fake process uses a hidden window and an idle message loop — 0% CPU, ~1 MB RAM.",
+  },
+  {
+    icon: "🎨",
+    title: "Cover art",
+    desc: "Game covers loaded from Discord's CDN and cached in memory for instant display.",
+  },
+  {
+    icon: "🔔",
+    title: "System tray",
+    desc: "Runs quietly in the tray. Double-click to restore, right-click to stop or quit.",
+  },
+  {
+    icon: "⚙️",
+    title: "Native Rust",
+    desc: "Built with egui — a single ~5 MB binary, no Electron, no runtime, no BS.",
+  },
+];
+---
+
+<section class="features" id="features">
+  <div class="inner">
+    <div class="section-label">Features</div>
+    <h2>Everything you need,<br /><span class="muted">nothing you don't.</span></h2>
+
+    <div class="grid">
+      {features.map((f) => (
+        <div class="card">
+          <span class="icon">{f.icon}</span>
+          <h3>{f.title}</h3>
+          <p>{f.desc}</p>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  .features {
+    position: relative;
+    z-index: 10;
+    padding: 120px 24px;
+  }
+
+  .inner {
+    max-width: 1000px;
+    margin: 0 auto;
+  }
+
+  .section-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 20px;
+  }
+
+  h2 {
+    font-size: clamp(32px, 5vw, 52px);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--white);
+    line-height: 1.1;
+    margin-bottom: 64px;
+  }
+
+  .muted {
+    color: var(--text-dim);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  .card {
+    background: var(--bg);
+    padding: 32px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: background 0.2s;
+  }
+
+  .card:hover {
+    background: var(--surface);
+  }
+
+  .icon {
+    font-size: 22px;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+
+  h3 {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--white);
+    letter-spacing: -0.01em;
+  }
+
+  p {
+    font-size: 13.5px;
+    color: var(--text-muted);
+    line-height: 1.6;
+  }
+</style>

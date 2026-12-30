@@ -1,0 +1,169 @@
+---
+const steps = [
+  {
+    num: "01",
+    title: "Open FGM Launcher",
+    desc: "Launch the app. It fetches Discord's game list in the background — cached for 6 hours so it's instant on repeat opens.",
+  },
+  {
+    num: "02",
+    title: "Pick a game",
+    desc: "Search from 2000+ titles. FGM finds the exact executable name Discord uses to detect that game.",
+  },
+  {
+    num: "03",
+    title: "Hit Play",
+    desc: "A tiny background process spins up and creates a hidden window matching the game's signature. Discord sees it immediately.",
+  },
+  {
+    num: "04",
+    title: "Stop anytime",
+    desc: "Hit Stop or right-click the tray icon. The process is killed instantly and your status clears.",
+  },
+];
+---
+
+<section class="how" id="how-it-works">
+  <div class="inner">
+    <div class="section-label">How it works</div>
+    <h2>Four steps,<br /><span class="muted">ten seconds.</span></h2>
+
+    <div class="steps">
+      {steps.map((s, i) => (
+        <div class="step">
+          <div class="step-num">{s.num}</div>
+          <div class="step-content">
+            <h3>{s.title}</h3>
+            <p>{s.desc}</p>
+          </div>
+          {i < steps.length - 1 && <div class="connector" />}
+        </div>
+      ))}
+    </div>
+
+    <div class="tech-note">
+      <span class="mono">fake_process.exe</span> creates a hidden Win32 window via
+      <span class="mono">CreateWindowExW</span> — Discord's
+      <span class="mono">EnumWindows</span> scanner picks it up without the window
+      ever being shown.
+    </div>
+  </div>
+</section>
+
+<style>
+  .how {
+    position: relative;
+    z-index: 10;
+    padding: 120px 24px;
+    border-top: 1px solid var(--border);
+  }
+
+  .inner {
+    max-width: 760px;
+    margin: 0 auto;
+  }
+
+  .section-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 20px;
+  }
+
+  h2 {
+    font-size: clamp(32px, 5vw, 52px);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--white);
+    line-height: 1.1;
+    margin-bottom: 64px;
+  }
+
+  .muted {
+    color: var(--text-dim);
+  }
+
+  .steps {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .step {
+    display: grid;
+    grid-template-columns: 56px 1fr;
+    gap: 0 24px;
+    position: relative;
+  }
+
+  .step-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+    padding-top: 2px;
+    text-align: right;
+  }
+
+  .step-content {
+    padding-bottom: 40px;
+    border-left: 1px solid var(--border);
+    padding-left: 28px;
+  }
+
+  .step:last-child .step-content {
+    border-left-color: transparent;
+    padding-bottom: 0;
+  }
+
+  .step-content::before {
+    content: "";
+    position: absolute;
+    left: 56px;
+    top: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--border2);
+    border: 1px solid var(--border2);
+    transform: translateX(-3px);
+  }
+
+  h3 {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--white);
+    margin-bottom: 8px;
+    letter-spacing: -0.01em;
+  }
+
+  p {
+    font-size: 14px;
+    color: var(--text-muted);
+    line-height: 1.65;
+  }
+
+  .tech-note {
+    margin-top: 56px;
+    padding: 20px 24px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.65;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text);
+    background: var(--surface2);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+</style>

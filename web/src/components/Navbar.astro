@@ -1,0 +1,76 @@
+---
+---
+
+<nav>
+  <div class="nav-inner">
+    <span class="logo">FGM<span class="dot">.</span></span>
+    <a href="#download" class="nav-cta">Download</a>
+  </div>
+</nav>
+
+<style>
+  nav {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 100;
+    padding: 0 24px;
+    height: 60px;
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.3s, background 0.3s;
+  }
+
+  nav.scrolled {
+    background: rgba(8, 8, 8, 0.85);
+    border-color: var(--border);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .nav-inner {
+    width: 100%;
+    max-width: 1100px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .logo {
+    font-family: var(--font-mono);
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--white);
+    letter-spacing: -0.5px;
+  }
+
+  .dot {
+    color: var(--text-muted);
+  }
+
+  .nav-cta {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--bg);
+    background: var(--white);
+    text-decoration: none;
+    padding: 7px 18px;
+    border-radius: var(--radius-sm);
+    letter-spacing: 0.01em;
+    transition: opacity 0.2s;
+  }
+
+  .nav-cta:hover {
+    opacity: 0.85;
+  }
+</style>
+
+<script>
+  const nav = document.querySelector("nav")!;
+  window.addEventListener("scroll", () => {
+    nav.classList.toggle("scrolled", window.scrollY > 20);
+  });
+</script>

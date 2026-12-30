@@ -1,0 +1,65 @@
+---
+---
+
+<footer>
+  <div class="inner">
+    <span class="logo">FGM<span class="dot">.</span></span>
+    <p>Open source. No telemetry. No accounts.</p>
+    <div class="links">
+      <a href="https://github.com/YOUR_USERNAME/fgm-launcher" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/YOUR_USERNAME/fgm-launcher/issues" target="_blank" rel="noopener">Issues</a>
+      <a href="https://github.com/YOUR_USERNAME/fgm-launcher/releases" target="_blank" rel="noopener">Releases</a>
+    </div>
+  </div>
+</footer>
+
+<style>
+  footer {
+    position: relative;
+    z-index: 10;
+    border-top: 1px solid var(--border);
+    padding: 40px 24px;
+  }
+
+  .inner {
+    max-width: 1000px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+
+  .logo {
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-dim);
+  }
+
+  .dot {
+    color: var(--border2);
+  }
+
+  p {
+    font-size: 13px;
+    color: var(--text-dim);
+  }
+
+  .links {
+    display: flex;
+    gap: 20px;
+  }
+
+  .links a {
+    font-size: 13px;
+    color: var(--text-dim);
+    text-decoration: none;
+    transition: color 0.2s;
+  }
+
+  .links a:hover {
+    color: var(--text-muted);
+  }
+</style>
