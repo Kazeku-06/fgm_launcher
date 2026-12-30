@@ -77,10 +77,10 @@ fn row(ui: &mut Ui, game: &Game, is_active: bool, covers: &CoverCache, avail: f3
     }
 
     // Layout inside the row using a child ui
-    let mut child = ui.child_ui(
-        rect.shrink2(egui::Vec2::new(PAD, 0.0)),
-        egui::Layout::left_to_right(egui::Align::Center),
-        None,
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(egui::Vec2::new(PAD, 0.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
 
     child.horizontal(|ui| {
