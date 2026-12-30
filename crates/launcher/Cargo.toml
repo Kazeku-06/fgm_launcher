@@ -14,8 +14,8 @@ egui            = "0.31"
 egui_extras     = { version = "0.31", features = ["image"] }
 image           = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
-# Networking
-reqwest         = { version = "0.12", features = ["blocking", "json"] }
+# Networking — rustls avoids the OpenSSL system dependency on Linux
+reqwest         = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 # Serialization
 serde           = { version = "1", features = ["derive"] }
