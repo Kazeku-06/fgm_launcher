@@ -1,9 +1,9 @@
-//! Spawns fake game process — mengikuti approach discord-fake-game-launcher:
+//! Spawns fake game process.
 //!
-//! 1. Extract fake_process.exe ke %APPDATA%\fgm\games\<game_id>\<game.exe>
-//! 2. Spawn dengan nama yang cocok — Discord detect via process name + visible window
+//! Path: %APPDATA%\fgm\games\<game_id>\<game.exe>
 //!
-//! Path %APPDATA% dipakai karena tidak diblok AV (berbeda dengan %TEMP%)
+//! Kalau file sedang dipakai (proses lama masih jalan), kill dulu lewat
+//! taskkill sebelum copy ulang.
 
 use crate::embed;
 use std::path::PathBuf;
@@ -21,21 +21,14 @@ impl FakeGame {
     pub fn start(game_name: &str, game_id: &str, exe_name: &str) -> Result<Self, String> {
         let helper = embed::helper_path()?;
 
-        // %APPDATA%\fgm\games\<game_id>\<exe_name>
-        // Sama persis dengan structure di project referensi
         let appdata = std::env::var("APPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|_| std::env::temp_dir());
 
-        let game_dir = appdata
-            .join("fgm")
-            .join("games")
-            .join(game_id);
-
+        let game_dir = appdata.join("fgm").join("games").join(game_id);
         std::fs::create_dir_all(&game_dir)
             .map_err(|e| format!("Cannot create game dir: {e}"))?;
 
-        // Pastikan nama binary ada .exe suffix
         let binary_name = if exe_name.to_lowercase().ends_with(".exe") {
             exe_name.to_owned()
         } else {
@@ -44,17 +37,22 @@ impl FakeGame {
 
         let game_exe_path = game_dir.join(&binary_name);
 
-        // Copy helper ke path dengan nama game
+        // Kalau file ada dan terkunci, kill proses yang memakainya dulu
+        if game_exe_path.exists() {
+            if let Err(_) = std::fs::copy(&helper, &game_exe_path) {
+                // File locked — kill proses dengan nama binary ini
+                kill_by_name(&binary_name);
+                // Tunggu sebentar lalu coba lagi
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+
+        // Copy (bisa jadi ini percobaan kedua setelah kill)
         std::fs::copy(&helper, &game_exe_path)
-            .map_err(|e| format!("Cannot copy to {}: {e}", game_exe_path.display()))?;
+            .map_err(|e| format!("Cannot copy fake process: {e}"))?;
 
-        log::info!(
-            "Spawning \"{}\" from {}",
-            binary_name,
-            game_exe_path.display()
-        );
+        log::info!("Spawning \"{}\" from {}", binary_name, game_exe_path.display());
 
-        // Pass game name sebagai window title (seperti DummyGame di project referensi)
         let child = Command::new(&game_exe_path)
             .arg(game_name)
             .stdout(std::process::Stdio::null())
@@ -97,11 +95,12 @@ impl FakeGame {
     fn kill_inner(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        for _ in 0..8 {
+        // Tunggu OS release file lock lalu hapus
+        for _ in 0..10 {
             if std::fs::remove_file(&self.game_exe_path).is_ok() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(150));
+            std::thread::sleep(Duration::from_millis(200));
         }
         log::info!("Stopped: {}", self.game_name);
     }
@@ -111,4 +110,15 @@ impl Drop for FakeGame {
     fn drop(&mut self) {
         self.kill_inner();
     }
+}
+
+/// Kill semua proses dengan nama binary tertentu via taskkill.
+fn kill_by_name(binary_name: &str) {
+    log::info!("Killing existing process: {binary_name}");
+    let _ = Command::new("taskkill")
+        .args(["/F", "/IM", binary_name])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .and_then(|mut c| c.wait());
 }
