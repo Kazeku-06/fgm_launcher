@@ -131,18 +131,27 @@ impl App {
     }
 
     fn poll_load(&mut self) -> bool {
-        let mut state = self.load_state.lock().unwrap();
-        let still_loading = matches!(*state, LoadState::Loading);
+        // Extract state while holding the lock, then drop the lock before
+        // calling any &mut self methods (which would cause a borrow conflict).
+        let outcome = {
+            let mut state = self.load_state.lock().unwrap();
+            let still_loading = matches!(*state, LoadState::Loading);
+            if matches!(*state, LoadState::Done(_) | LoadState::Error(_)) {
+                let taken = std::mem::replace(&mut *state, LoadState::Idle);
+                (still_loading, Some(taken))
+            } else {
+                (still_loading, None)
+            }
+        }; // lock dropped here
 
-        if matches!(*state, LoadState::Done(_) | LoadState::Error(_)) {
-            match std::mem::replace(&mut *state, LoadState::Idle) {
+        let (still_loading, taken) = outcome;
+        if let Some(taken) = taken {
+            match taken {
                 LoadState::Done(games) => {
                     self.games = games;
                     self.rebuild_filter();
-                    self.set_status(
-                        &format!("Loaded {} games", self.games.len()),
-                        false,
-                    );
+                    let count = self.games.len();
+                    self.set_status(&format!("Loaded {count} games"), false);
                 }
                 LoadState::Error(e) => {
                     self.set_status(&format!("Load failed: {e}"), true);
@@ -187,22 +196,24 @@ impl App {
             prev.stop();
         }
 
-        let game = &self.games[idx];
-        let exe = match game.primary_exe() {
-            Some(e) => e.to_owned(),
-            None => {
-                self.set_status(
-                    &format!("No executable found for \"{}\"", game.name),
-                    true,
-                );
-                return;
-            }
+        // Clone the data we need before any mutable borrows.
+        let (game_name, exe) = {
+            let game = &self.games[idx];
+            let exe = match game.primary_exe() {
+                Some(e) => e.to_owned(),
+                None => {
+                    let msg = format!("No executable found for \"{}\"", game.name);
+                    self.set_status(&msg, true);
+                    return;
+                }
+            };
+            (game.name.clone(), exe)
         };
 
-        match FakeGame::start(&game.name, &exe) {
+        match FakeGame::start(&game_name, &exe) {
             Ok(fg) => {
-                self.set_status(&format!("▶  Now playing: {}", game.name), false);
-                self.settings.last_game = Some(game.name.clone());
+                self.set_status(&format!("▶  Now playing: {game_name}"), false);
+                self.settings.last_game = Some(game_name);
                 self.settings.save();
                 if let Some(tray) = &self.tray {
                     tray.set_game_active(true);
@@ -234,7 +245,7 @@ impl App {
 // ── eframe::App impl ─────────────────────────────────────────────────────────
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Keep theme applied every frame (handles system theme changes).
         theme::apply(ctx);
 
@@ -355,7 +366,7 @@ fn render_main(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
     ui.painter().hline(
         r.x_range(),
         r.top(),
-        egui::Stroke::new(2.0, theme::ACCENT_DIM),
+        egui::Stroke::new(2.0_f32, theme::ACCENT_DIM),
     );
     ui.add_space(10.0);
 

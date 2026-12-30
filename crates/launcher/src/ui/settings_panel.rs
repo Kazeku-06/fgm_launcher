@@ -1,6 +1,6 @@
 //! Settings drawer shown when the user clicks the ⚙ button.
 
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{self, FontId, RichText, Ui};
 use crate::settings::Settings;
 use crate::ui::theme::*;
 use crate::ui::widgets::{btn_ghost, btn_primary, subtle_separator};
@@ -128,5 +128,3 @@ fn toggle_row(ui: &mut Ui, label: &str, tip: &str, value: &mut bool) {
     });
     ui.add_space(6.0);
 }
-
-use eframe::egui::FontId;
