@@ -1,276 +1,272 @@
 import { invoke } from "@tauri-apps/api/core";
 
-// ── State ─────────────────────────────────────────────────────────────────────
+// ── SVG icons (defined as constants to avoid template literal issues) ─────────
+const ICON_REFRESH = '<svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 7.5A6 6 0 1 0 3 3.5"/><path d="M1 1.5v2.5h2.5"/></svg>';
+const ICON_SETTINGS = '<svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="7.5" r="1.5"/><path d="M7.5 2v1M7.5 12v1M2 7.5h1M12 7.5h1M3.4 3.4l.7.7M10.9 10.9l.7.7M3.4 11.6l.7-.7M10.9 4.1l.7-.7"/></svg>';
+const ICON_BACK = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2L4 7l5 5"/></svg>';
+const ICON_STOP = '<svg viewBox="0 0 10 10" fill="currentColor"><rect x="1.5" y="1.5" width="7" height="7" rx="1"/></svg>';
+const ICON_PLAY = '<svg viewBox="0 0 9 10" fill="currentColor"><path d="M1 1l7 4-7 4V1z"/></svg>';
+const ICON_SEARCH = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="4.5"/><path d="M9.5 9.5L13 13"/></svg>';
+const ICON_CLOCK = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="5" r="3.5"/><path d="M5 3v2l1 1"/></svg>';
+const ICON_GRID = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="1" width="8" height="8" rx="1.5"/><path d="M3 5h4M5 3v4"/></svg>';
 
-let allGames     = [];
-let filtered     = [];
-let activeGame   = null;  // { id, name, cover_url }
-let searchQuery  = "";
+// ── State ─────────────────────────────────────────────────────────────────────
+let allGames    = [];
+let filtered    = [];
+let activeGame  = null;
+let searchQuery = "";
 let elapsedTimer = null;
 let elapsedSecs  = 0;
 let settingsOpen = false;
 
-// Settings state (persisted via Tauri later; in-memory for now)
 const settings = {
-  launchOnStartup:  false,
-  minimizeToTray:   true,
-  showElapsed:      true,
-  showExe:          true,
+  launchOnStartup: false,
+  minimizeToTray:  true,
+  showElapsed:     true,
+  showExe:         true,
 };
 
-// ── Render ────────────────────────────────────────────────────────────────────
-
-const app = document.getElementById("app");
-
-function render() {
-  app.innerHTML = `
-    <!-- Titlebar -->
-    <div class="titlebar">
-      <div class="tb-btn tb-close"></div>
-      <div class="tb-btn tb-min"></div>
+// ── Build static shell once ───────────────────────────────────────────────────
+function buildShell() {
+  document.getElementById("app").innerHTML = `
+    <div class="titlebar" id="titlebar">
+      <div class="tb-btn tb-close" id="tb-close"></div>
+      <div class="tb-btn tb-min" id="tb-min"></div>
       <div class="tb-btn tb-max"></div>
       <div class="titlebar-title">FGM Launcher</div>
     </div>
-
-    <!-- Header -->
     <div class="header">
-      <div class="logo">
-        FGM <span class="logo-dot"></span>
-        ${activeGame ? `<span class="live-badge"><span class="live-dot"></span>LIVE</span>` : ""}
-      </div>
+      <div class="logo" id="logo-area">FGM <span class="logo-dot"></span></div>
       <div class="header-actions">
-        <button class="icon-btn" id="btn-refresh" title="Refresh game list">
-          <svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M1.5 7.5A6 6 0 1 0 3 3.5"/><path d="M1 1.5v2.5h2.5"/>
-          </svg>
-        </button>
-        <button class="icon-btn" id="btn-settings" title="Settings">
-          <svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="7.5" cy="7.5" r="1.5"/>
-            <path d="M7.5 2v1M7.5 12v1M2 7.5h1M12 7.5h1M3.4 3.4l.7.7M10.9 10.9l.7.7M3.4 11.6l.7-.7M10.9 4.1l.7-.7"/>
-          </svg>
-        </button>
+        <button class="icon-btn" id="btn-refresh" title="Refresh"></button>
+        <button class="icon-btn" id="btn-settings" title="Settings"></button>
       </div>
     </div>
-
-    <!-- Active banner -->
-    ${activeGame ? `
-    <div class="active-banner">
-      <div class="banner-cover">
-        ${activeGame.cover_url
-          ? `<img src="${esc(activeGame.cover_url)}" alt="" onerror="this.style.display='none';this.parentElement.textContent='${esc((activeGame.name[0]||"?").toUpperCase())}'" />`
-          : esc((activeGame.name[0] || "?").toUpperCase())
-        }
-      </div>
-      <div class="banner-info">
-        <div class="banner-name">${esc(activeGame.name)}</div>
-        <div class="banner-elapsed" id="elapsed-label">Running ${formatElapsed(elapsedSecs)}</div>
-      </div>
-      <button class="btn-stop" id="btn-stop">
-        <svg viewBox="0 0 10 10" fill="currentColor"><rect x="1.5" y="1.5" width="7" height="7" rx="1"/></svg>
-        Stop
-      </button>
-    </div>` : ""}
-
-    <!-- Status -->
-    <div class="status-bar" id="status-bar"></div>
-
-    <!-- Search -->
+    <div id="active-banner-slot"></div>
+    <div class="status-bar" id="status-bar" style="display:none"></div>
     <div class="search-section">
       <div class="search-box">
-        <span class="search-icon">
-          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-            <circle cx="6" cy="6" r="4.5"/><path d="M9.5 9.5L13 13"/>
-          </svg>
-        </span>
-        <input
-          class="search-input"
-          id="search-input"
-          type="text"
-          placeholder="Search 2000+ games…"
-          value="${esc(searchQuery)}"
-          autocomplete="off"
-          spellcheck="false"
-        />
+        <span class="search-icon" id="search-icon-slot"></span>
+        <input class="search-input" id="search-input" type="text" placeholder="Search 2000+ games..." autocomplete="off" spellcheck="false" />
       </div>
     </div>
     <div class="search-meta">
-      <span>${filtered.length} games</span>
+      <span id="game-count">0 games</span>
     </div>
     <div class="divider"></div>
-
-    <!-- Game list -->
-    <div class="game-list" id="game-list">
-      ${renderGameList()}
-    </div>
-
-    <!-- Footer -->
-    <div class="footer">
-      ${activeGame ? `
-      <span class="footer-stat">
-        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-          <circle cx="5" cy="5" r="3.5"/><path d="M5 3v2l1 1"/>
-        </svg>
-        <span id="footer-elapsed">${formatElapsed(elapsedSecs)}</span>
-      </span>
-      <div class="footer-sep"></div>` : ""}
-      <span class="footer-stat">
-        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-          <rect x="1" y="1" width="8" height="8" rx="1.5"/><path d="M3 5h4M5 3v4"/>
-        </svg>
-        ${allGames.length} games
-      </span>
+    <div class="game-list" id="game-list"></div>
+    <div class="footer" id="footer">
+      <span class="footer-stat" id="footer-stat-elapsed" style="display:none"></span>
+      <div class="footer-sep" id="footer-sep" style="display:none"></div>
+      <span class="footer-stat" id="footer-stat-total"></span>
       <span class="footer-version">v0.3.0</span>
     </div>
-
-    <!-- Settings panel -->
-    <div class="settings-panel ${settingsOpen ? "open" : ""}" id="settings-panel">
+    <div class="settings-panel" id="settings-panel">
       <div class="settings-header">
-        <button class="settings-back" id="btn-back">
-          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 2L4 7l5 5"/>
-          </svg>
-        </button>
+        <button class="settings-back" id="btn-back"></button>
         <span class="settings-title">Settings</span>
       </div>
       <div class="settings-body">
         <div class="settings-section-label">General</div>
         <div class="settings-row">
-          <div>
-            <div class="settings-row-label">Launch on startup</div>
-            <div class="settings-row-desc">Start FGM Launcher when Windows starts</div>
-          </div>
-          <div class="toggle ${settings.launchOnStartup ? "on" : ""}" data-setting="launchOnStartup"></div>
+          <div><div class="settings-row-label">Launch on startup</div><div class="settings-row-desc">Start FGM Launcher when Windows starts</div></div>
+          <div class="toggle" id="toggle-startup"></div>
         </div>
         <div class="settings-row">
-          <div>
-            <div class="settings-row-label">Minimize to tray</div>
-            <div class="settings-row-desc">Hide to system tray when closed</div>
-          </div>
-          <div class="toggle ${settings.minimizeToTray ? "on" : ""}" data-setting="minimizeToTray"></div>
+          <div><div class="settings-row-label">Minimize to tray</div><div class="settings-row-desc">Hide to system tray when closed</div></div>
+          <div class="toggle" id="toggle-tray"></div>
         </div>
-
         <div class="settings-section-label">Display</div>
         <div class="settings-row">
-          <div>
-            <div class="settings-row-label">Show elapsed time</div>
-            <div class="settings-row-desc">Show timer in the active game banner</div>
-          </div>
-          <div class="toggle ${settings.showElapsed ? "on" : ""}" data-setting="showElapsed"></div>
+          <div><div class="settings-row-label">Show elapsed time</div><div class="settings-row-desc">Show timer in the active game banner</div></div>
+          <div class="toggle" id="toggle-elapsed"></div>
         </div>
         <div class="settings-row">
-          <div>
-            <div class="settings-row-label">Show executable name</div>
-            <div class="settings-row-desc">Show .exe name under game titles</div>
-          </div>
-          <div class="toggle ${settings.showExe ? "on" : ""}" data-setting="showExe"></div>
+          <div><div class="settings-row-label">Show executable name</div><div class="settings-row-desc">Show .exe name under game titles</div></div>
+          <div class="toggle" id="toggle-exe"></div>
         </div>
-
         <div class="settings-section-label">Game List</div>
         <div class="settings-row">
-          <div>
-            <div class="settings-row-label">Cache</div>
-            <div class="settings-row-desc">Refreshed every 6 hours automatically</div>
-          </div>
+          <div><div class="settings-row-label">Cache</div><div class="settings-row-desc">Refreshed every 6 hours automatically</div></div>
           <button class="settings-refresh-btn" id="btn-force-refresh">Refresh now</button>
         </div>
       </div>
       <div class="settings-footer">
-        <div class="settings-version">FGM Launcher v0.3.0 · GPL-3.0</div>
+        <div class="settings-version">FGM Launcher v0.3.0 &middot; GPL-3.0</div>
       </div>
     </div>
   `;
 
-  bindEvents();
+  // Inject SVG icons after DOM is built
+  document.getElementById("btn-refresh").innerHTML   = ICON_REFRESH;
+  document.getElementById("btn-settings").innerHTML  = ICON_SETTINGS;
+  document.getElementById("btn-back").innerHTML      = ICON_BACK;
+  document.getElementById("search-icon-slot").innerHTML = ICON_SEARCH;
+  document.getElementById("footer-stat-elapsed").innerHTML = ICON_CLOCK + ' <span id="footer-elapsed-val"></span>';
+  document.getElementById("footer-stat-total").innerHTML   = ICON_GRID  + ' <span id="footer-total-val"></span>';
+
+  bindStaticEvents();
 }
 
-// ── Game list renderer ────────────────────────────────────────────────────────
+// ── Update dynamic sections ───────────────────────────────────────────────────
 
-function renderGameList() {
-  if (filtered.length === 0) {
-    return `<div class="game-list-empty">No games found</div>`;
+function updateLogo() {
+  const logo = document.getElementById("logo-area");
+  if (!logo) return;
+  logo.innerHTML = activeGame
+    ? 'FGM <span class="logo-dot"></span> <span class="live-badge"><span class="live-dot"></span>LIVE</span>'
+    : 'FGM <span class="logo-dot"></span>';
+}
+
+function updateBanner() {
+  const slot = document.getElementById("active-banner-slot");
+  if (!slot) return;
+
+  if (!activeGame) {
+    slot.innerHTML = "";
+    return;
   }
 
-  return filtered.map(g => {
-    const isActive = activeGame && activeGame.id === g.id;
+  const coverHtml = activeGame.cover_url
+    ? `<img src="${esc(activeGame.cover_url)}" alt="" onerror="this.style.display='none';this.parentElement.textContent='${esc((activeGame.name[0]||'?').toUpperCase())}'">`
+    : esc((activeGame.name[0] || "?").toUpperCase());
+
+  slot.innerHTML = `
+    <div class="active-banner">
+      <div class="banner-cover">${coverHtml}</div>
+      <div class="banner-info">
+        <div class="banner-name">${esc(activeGame.name)}</div>
+        <div class="banner-elapsed" id="elapsed-label">Running ${formatElapsed(elapsedSecs)}</div>
+      </div>
+      <button class="btn-stop" id="btn-stop">${ICON_STOP} Stop</button>
+    </div>`;
+
+  document.getElementById("btn-stop")?.addEventListener("click", doStop);
+}
+
+function updateGameList() {
+  const list = document.getElementById("game-list");
+  if (!list) return;
+
+  if (filtered.length === 0) {
+    list.innerHTML = '<div class="game-list-empty">No games found</div>';
+    return;
+  }
+
+  list.innerHTML = filtered.map(g => {
+    const isActive  = activeGame && activeGame.id === g.id;
     const coverHtml = g.cover_url
-      ? `<img src="${esc(g.cover_url)}" alt="" loading="lazy"
-           onerror="this.style.display='none';this.parentElement.textContent='${esc((g.name[0]||"?").toUpperCase())}'" />`
+      ? `<img src="${esc(g.cover_url)}" alt="" loading="lazy" onerror="this.style.display='none';this.parentElement.textContent='${esc((g.name[0]||'?').toUpperCase())}'">`
       : esc((g.name[0] || "?").toUpperCase());
 
     const actionHtml = isActive
       ? `<span class="playing-label"><span class="playing-dot"></span>Playing</span>`
-      : `<button class="btn-play" data-id="${esc(g.id)}">
-           <svg viewBox="0 0 9 10" fill="currentColor"><path d="M1 1l7 4-7 4V1z"/></svg>
-           Play
-         </button>`;
+      : `<button class="btn-play" data-id="${esc(g.id)}">${ICON_PLAY} Play</button>`;
 
-    return `
-      <div class="game-row ${isActive ? "active" : ""}" data-id="${esc(g.id)}">
-        <div class="game-cover">${coverHtml}</div>
-        <div class="game-info">
-          <div class="game-name">${esc(g.name)}</div>
-          ${settings.showExe && g.exe ? `<div class="game-exe">${esc(g.exe)}</div>` : ""}
-        </div>
-        ${actionHtml}
-      </div>`;
+    const exeHtml = settings.showExe && g.exe
+      ? `<div class="game-exe">${esc(g.exe)}</div>`
+      : "";
+
+    return `<div class="game-row${isActive ? " active" : ""}" data-id="${esc(g.id)}">
+      <div class="game-cover">${coverHtml}</div>
+      <div class="game-info">
+        <div class="game-name">${esc(g.name)}</div>
+        ${exeHtml}
+      </div>
+      ${actionHtml}
+    </div>`;
   }).join("");
+}
+
+function updateMeta() {
+  const count = document.getElementById("game-count");
+  if (count) count.textContent = `${filtered.length} games`;
+
+  const total = document.getElementById("footer-total-val");
+  if (total) total.textContent = `${allGames.length} games`;
+
+  const elapsedStat = document.getElementById("footer-stat-elapsed");
+  const sep         = document.getElementById("footer-sep");
+  if (elapsedStat) elapsedStat.style.display = activeGame ? "flex" : "none";
+  if (sep)         sep.style.display         = activeGame ? "block" : "none";
+}
+
+function updateSettings() {
+  const panel = document.getElementById("settings-panel");
+  if (panel) panel.classList.toggle("open", settingsOpen);
+
+  const toggleMap = {
+    "toggle-startup": "launchOnStartup",
+    "toggle-tray":    "minimizeToTray",
+    "toggle-elapsed": "showElapsed",
+    "toggle-exe":     "showExe",
+  };
+  for (const [id, key] of Object.entries(toggleMap)) {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("on", settings[key]);
+  }
+}
+
+function updateAll() {
+  updateLogo();
+  updateBanner();
+  updateGameList();
+  updateMeta();
+  updateSettings();
 }
 
 // ── Event binding ─────────────────────────────────────────────────────────────
 
-function bindEvents() {
-  // Search input
-  const input = document.getElementById("search-input");
-  if (input) {
-    input.focus();
-    input.addEventListener("input", (e) => {
-      searchQuery = e.target.value;
-      doSearch();
-    });
-    input.setSelectionRange(searchQuery.length, searchQuery.length);
-  }
+function bindStaticEvents() {
+  // Titlebar
+  document.getElementById("tb-close")?.addEventListener("click", () => invoke("window_close").catch(() => window.close()));
+  document.getElementById("tb-min")?.addEventListener("click",   () => invoke("window_minimize").catch(() => {}));
 
-  // Header buttons
+  // Header
   document.getElementById("btn-refresh")?.addEventListener("click", doRefresh);
   document.getElementById("btn-settings")?.addEventListener("click", () => {
     settingsOpen = true;
-    render();
-  });
-
-  // Titlebar window controls
-  document.querySelector(".tb-close")?.addEventListener("click", () => invoke("window_close"));
-  document.querySelector(".tb-min")?.addEventListener("click", () => invoke("window_minimize"));
-  document.querySelector(".tb-max")?.addEventListener("click", () => {/* maximize optional */});
-
-  // Active banner stop
-  document.getElementById("btn-stop")?.addEventListener("click", doStop);
-
-  // Game list play buttons
-  document.getElementById("game-list")?.addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-play");
-    if (btn) doPlay(btn.dataset.id);
+    updateSettings();
   });
 
   // Settings back
   document.getElementById("btn-back")?.addEventListener("click", () => {
     settingsOpen = false;
-    render();
+    updateSettings();
   });
 
   // Settings force refresh
   document.getElementById("btn-force-refresh")?.addEventListener("click", async () => {
     settingsOpen = false;
+    updateSettings();
     await doRefresh();
   });
 
   // Toggle switches
-  document.querySelectorAll(".toggle[data-setting]").forEach(el => {
-    el.addEventListener("click", () => {
-      const key = el.dataset.setting;
+  const toggleMap = {
+    "toggle-startup": "launchOnStartup",
+    "toggle-tray":    "minimizeToTray",
+    "toggle-elapsed": "showElapsed",
+    "toggle-exe":     "showExe",
+  };
+  for (const [id, key] of Object.entries(toggleMap)) {
+    document.getElementById(id)?.addEventListener("click", () => {
       settings[key] = !settings[key];
-      el.classList.toggle("on", settings[key]);
+      document.getElementById(id)?.classList.toggle("on", settings[key]);
+      if (key === "showExe") updateGameList();
     });
+  }
+
+  // Search
+  document.getElementById("search-input")?.addEventListener("input", (e) => {
+    searchQuery = e.target.value;
+    doSearch();
+  });
+
+  // Game list (event delegation — stays bound even after innerHTML update)
+  document.getElementById("game-list")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-play");
+    if (btn) doPlay(btn.dataset.id);
   });
 }
 
@@ -282,12 +278,11 @@ async function init() {
     allGames = await invoke("load_games");
     filtered = allGames;
     clearStatus();
-    render();
   } catch (e) {
     console.error("load_games failed:", e);
     setStatus("error", `Failed to load: ${e}`);
-    render();
   }
+  updateAll();
   setInterval(pollActive, 2000);
 }
 
@@ -303,18 +298,8 @@ async function doSearch() {
       );
     }
   }
-
-  // Update list + meta without full re-render (preserves scroll)
-  const list  = document.getElementById("game-list");
-  const meta  = document.querySelector(".search-meta span");
-  if (list) list.innerHTML = renderGameList();
-  if (meta) meta.textContent = `${filtered.length} games`;
-
-  // Re-bind play events after partial update
-  document.getElementById("game-list")?.addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-play");
-    if (btn) doPlay(btn.dataset.id);
-  });
+  updateGameList();
+  updateMeta();
 }
 
 async function doRefresh() {
@@ -325,16 +310,15 @@ async function doRefresh() {
       ? await invoke("search_games", { query: searchQuery })
       : allGames;
     clearStatus();
-    render();
   } catch (e) {
     setStatus("error", `Refresh failed: ${e}`);
   }
+  updateAll();
 }
 
 async function doPlay(gameId) {
   const game = allGames.find(g => g.id === gameId);
   if (!game) return;
-
   setStatus("loading", `Starting ${game.name}…`);
   try {
     const result = await invoke("play_game", { gameId });
@@ -342,11 +326,10 @@ async function doPlay(gameId) {
     elapsedSecs = 0;
     startTimer();
     clearStatus();
-    render();
   } catch (e) {
     setStatus("error", String(e));
-    render();
   }
+  updateAll();
 }
 
 async function doStop() {
@@ -355,10 +338,10 @@ async function doStop() {
     activeGame = null;
     stopTimer();
     clearStatus();
-    render();
   } catch (e) {
     setStatus("error", String(e));
   }
+  updateAll();
 }
 
 async function pollActive() {
@@ -369,7 +352,7 @@ async function pollActive() {
       activeGame = null;
       stopTimer();
       setStatus("error", "Game process stopped unexpectedly");
-      render();
+      updateAll();
     }
   } catch {}
 }
@@ -382,9 +365,9 @@ function startTimer() {
   elapsedTimer = setInterval(() => {
     elapsedSecs++;
     if (!settings.showElapsed) return;
-    const el = document.getElementById("elapsed-label");
-    const fe = document.getElementById("footer-elapsed");
     const fmt = formatElapsed(elapsedSecs);
+    const el  = document.getElementById("elapsed-label");
+    const fe  = document.getElementById("footer-elapsed-val");
     if (el) el.textContent = `Running ${fmt}`;
     if (fe) fe.textContent = fmt;
   }, 1000);
@@ -408,7 +391,7 @@ function setStatus(type, msg) {
   const bar = document.getElementById("status-bar");
   if (!bar) return;
   bar.className = `status-bar ${type}`;
-  bar.style.display = type === "loading" ? "flex" : "block";
+  bar.style.display = "flex";
   bar.innerHTML = type === "loading"
     ? `<span class="spinner"></span>${msg}`
     : msg;
@@ -416,7 +399,7 @@ function setStatus(type, msg) {
 
 function clearStatus() {
   const bar = document.getElementById("status-bar");
-  if (bar) { bar.style.display = "none"; bar.textContent = ""; bar.className = "status-bar"; }
+  if (bar) { bar.style.display = "none"; bar.textContent = ""; }
 }
 
 // ── Utils ─────────────────────────────────────────────────────────────────────
@@ -426,10 +409,11 @@ function esc(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
-render();
+buildShell();
 init();
