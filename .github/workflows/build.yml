@@ -1,0 +1,51 @@
+name: Build
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build fake-process
+        run: cargo build --release -p fake-process
+
+      - name: Install frontend deps
+        working-directory: crates/app-ui
+        run: npm install
+
+      - name: Build frontend
+        working-directory: crates/app-ui
+        run: npm run build
+
+      - name: Install Tauri CLI
+        run: npm install -g @tauri-apps/cli@2
+        
+      - name: Build Tauri app
+        working-directory: crates/app
+        run: tauri build --no-bundle
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ""
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fgm-launcher-windows
+          path: target/release/fgm-app.exe
+          retention-days: 30
