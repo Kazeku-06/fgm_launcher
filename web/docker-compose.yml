@@ -4,3 +4,5 @@ services:
     ports:
       - "6186:80"
     restart: unless-stopped
+    volumes:
+      - ./releases:/usr/share/nginx/html/releases
