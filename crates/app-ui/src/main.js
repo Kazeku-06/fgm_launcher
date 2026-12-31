@@ -38,7 +38,7 @@ function buildShell() {
     </div>
     <div class="header">
       <div class="logo" id="logo-area">FGM <span class="logo-dot"></span></div>
-      <div class="header-actions">
+      <div class="header-right">
         <button class="icon-btn" id="btn-refresh" title="Refresh"></button>
         <button class="icon-btn" id="btn-settings" title="Settings"></button>
       </div>
