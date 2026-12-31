@@ -1,6 +1,6 @@
 [workspace]
 members = [
-    "crates/launcher",
+    "crates/app",
     "crates/fake-process",
 ]
 resolver = "2"

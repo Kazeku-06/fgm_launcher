@@ -293,118 +293,117 @@ impl eframe::App for App {
 fn render_main(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
     let w = ui.available_width();
 
-    // ── Header bar ────────────────────────────────────────────────────────────
-    egui::Frame::default()
-        .fill(theme::SURFACE)
-        .inner_margin(egui::Margin { left: 16, right: 12, top: 10, bottom: 10 })
-        .show(ui, |ui| {
-            ui.set_min_width(w);
-            ui.horizontal(|ui| {
-                // Logo — monospace like web
-                ui.label(
-                    RichText::new("FGM.")
-                        .font(egui::FontId::monospace(16.0))
-                        .color(theme::TEXT)
-                        .strong(),
+    // ── Header ────────────────────────────────────────────────────────────────
+    let header_h = 52.0_f32;
+    let (hr, _) = ui.allocate_exact_size(egui::Vec2::new(w, header_h), egui::Sense::hover());
+
+    ui.painter().rect_filled(hr, 0.0, theme::SURFACE);
+    // Subtle accent glow left side
+    ui.painter().rect_filled(
+        egui::Rect::from_min_size(hr.min, egui::Vec2::new(w * 0.5, header_h)),
+        0.0,
+        egui::Color32::from_rgba_unmultiplied(theme::ACCENT.r(), theme::ACCENT.g(), theme::ACCENT.b(), 7),
+    );
+
+    let hb = egui::UiBuilder::new()
+        .max_rect(egui::Rect::from_min_size(
+            hr.min + egui::Vec2::new(14.0, 0.0),
+            egui::Vec2::new(w - 28.0, header_h),
+        ))
+        .layout(egui::Layout::left_to_right(egui::Align::Center));
+    let mut h_ui = ui.new_child(hb);
+
+    h_ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("FGM")
+                .font(egui::FontId::monospace(16.0))
+                .color(theme::WHITE)
+                .strong(),
+        );
+        let (dr, _) = ui.allocate_exact_size(egui::Vec2::splat(6.0), egui::Sense::hover());
+        ui.painter().circle_filled(dr.center(), 3.0, theme::ACCENT);
+
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.add(
+                egui::Button::new(
+                    RichText::new("⚙").font(FontId::proportional(15.0)).color(theme::TEXT_MUTED),
+                )
+                .fill(egui::Color32::TRANSPARENT)
+                .frame(false),
+            ).on_hover_text("Settings").clicked() {
+                app.show_settings = true;
+            }
+            ui.add_space(2.0);
+            if ui.add(
+                egui::Button::new(
+                    RichText::new("↺").font(FontId::proportional(16.0)).color(theme::TEXT_MUTED),
+                )
+                .fill(egui::Color32::TRANSPARENT)
+                .frame(false),
+            ).on_hover_text("Refresh").clicked() {
+                app.force_refresh();
+            }
+
+            if app.active.is_some() {
+                ui.add_space(6.0);
+                let galley = ui.painter().layout_no_wrap(
+                    "● LIVE".into(), FontId::proportional(10.5), theme::SUCCESS,
                 );
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("⚙").font(FontId::proportional(14.0)).color(theme::TEXT_DIM),
-                            )
-                            .fill(egui::Color32::TRANSPARENT)
-                            .frame(false),
-                        )
-                        .on_hover_text("Settings")
-                        .clicked()
-                    {
-                        app.show_settings = true;
-                    }
-
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("↺").font(FontId::proportional(14.0)).color(theme::TEXT_DIM),
-                            )
-                            .fill(egui::Color32::TRANSPARENT)
-                            .frame(false),
-                        )
-                        .on_hover_text("Refresh game list")
-                        .clicked()
-                    {
-                        app.force_refresh();
-                    }
-
-                    ui.add_space(4.0);
-
-                    if app.active.is_some() {
-                        // Live dot + label
-                        let live_color = theme::SUCCESS;
-                        ui.label(
-                            RichText::new("LIVE")
-                                .color(live_color)
-                                .font(egui::FontId::monospace(10.0)),
-                        );
-                        let (r, _) = ui.allocate_exact_size(
-                            egui::Vec2::splat(6.0), egui::Sense::hover(),
-                        );
-                        ui.painter().circle_filled(r.center(), 3.0, live_color);
-                        ui.add_space(2.0);
-                    }
-                });
-            });
+                let pill = galley.size() + egui::Vec2::new(12.0, 6.0);
+                let (pr, _) = ui.allocate_exact_size(pill, egui::Sense::hover());
+                ui.painter().rect_filled(pr, theme::cr(10),
+                    egui::Color32::from_rgba_unmultiplied(52, 199, 89, 25));
+                ui.painter().rect_stroke(pr, theme::cr(10),
+                    egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(52, 199, 89, 100)),
+                    egui::StrokeKind::Outside);
+                ui.painter().galley(pr.min + egui::Vec2::new(6.0, 3.0), galley, theme::SUCCESS);
+            }
         });
+    });
 
-    // Header bottom border
-    {
-        let r = ui.available_rect_before_wrap();
-        ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0_f32, theme::BORDER));
-        ui.add_space(1.0);
-    }
+    ui.painter().hline(
+        egui::Rect::from_min_size(hr.min, egui::Vec2::new(w, header_h)).x_range(),
+        hr.max.y,
+        egui::Stroke::new(1.0_f32, theme::BORDER),
+    );
 
     // ── Active game banner ────────────────────────────────────────────────────
     if let Some(fg) = &app.active {
         let elapsed = if app.settings.show_elapsed { fg.elapsed_str() } else { String::new() };
-        let name    = fg.game_name.clone();
+        let name = fg.game_name.clone();
 
         egui::Frame::default()
-            .fill(egui::Color32::from_rgba_unmultiplied(59, 165, 93, 15))
-            .inner_margin(egui::Margin { left: 16, right: 12, top: 9, bottom: 9 })
+            .fill(egui::Color32::from_rgba_unmultiplied(52, 199, 89, 20))
+            .inner_margin(egui::Margin { left: 14, right: 14, top: 10, bottom: 10 })
             .show(ui, |ui| {
                 ui.set_min_width(w);
                 ui.horizontal(|ui| {
-                    // Pulsing dot
-                    let (r, _) = ui.allocate_exact_size(
-                        egui::Vec2::splat(8.0), egui::Sense::hover(),
-                    );
-                    ui.painter().circle_filled(r.center(), 3.5, theme::SUCCESS);
-
-                    ui.add_space(8.0);
-
+                    let (r, _) = ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
+                    ui.painter().circle_filled(r.center(), 4.0, theme::SUCCESS);
+                    ui.painter().circle_filled(r.center(), 4.0,
+                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 50));
+                    ui.add_space(10.0);
                     ui.vertical(|ui| {
                         ui.label(
-                            RichText::new(&name).color(theme::TEXT).strong().font(theme::font_body()),
+                            RichText::new(&name).color(theme::WHITE).strong()
+                                .font(FontId::proportional(14.5)),
                         );
                         if !elapsed.is_empty() {
                             ui.label(
-                                RichText::new(format!("Running {elapsed}"))
-                                    .color(theme::TEXT_MUTED)
+                                RichText::new(format!("● Running for {elapsed}"))
+                                    .color(theme::SUCCESS)
                                     .font(theme::font_small()),
                             );
                         }
                     });
-
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui::widgets::btn_danger(ui, "Stop").clicked() {
+                        if ui::widgets::btn_danger(ui, "■ Stop").clicked() {
                             app.stop_game();
                         }
                     });
                 });
             });
 
-        // Border below banner
         let r = ui.available_rect_before_wrap();
         ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0_f32, theme::SUCCESS_DIM));
         ui.add_space(1.0);
@@ -416,29 +415,31 @@ fn render_main(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
 
     // ── Status / loading ──────────────────────────────────────────────────────
     let is_loading = matches!(*app.load_state.lock().unwrap(), LoadState::Loading);
-
     if is_loading {
         egui::Frame::default()
-            .fill(theme::SURFACE)
+            .fill(egui::Color32::from_rgba_unmultiplied(
+                theme::ACCENT.r(), theme::ACCENT.g(), theme::ACCENT.b(), 10))
             .inner_margin(egui::Margin { left: 16, right: 16, top: 7, bottom: 7 })
             .show(ui, |ui| {
                 ui.set_min_width(w);
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new("Fetching game list…")
-                            .color(theme::TEXT_MUTED)
-                            .font(theme::font_small()),
-                    );
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("Loading game library…")
+                        .color(theme::TEXT_MUTED).font(theme::font_small()));
                 });
             });
         let r = ui.available_rect_before_wrap();
         ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0_f32, theme::BORDER));
         ui.add_space(1.0);
     } else if let Some((msg, is_err)) = &app.status_msg.clone() {
-        let color = if *is_err { theme::DANGER } else { theme::TEXT_DIM };
+        let (color, bg) = if *is_err {
+            (theme::DANGER, egui::Color32::from_rgba_unmultiplied(255, 69, 58, 10))
+        } else {
+            (theme::TEXT_DIM, egui::Color32::TRANSPARENT)
+        };
         egui::Frame::default()
+            .fill(bg)
             .inner_margin(egui::Margin { left: 16, right: 16, top: 5, bottom: 5 })
             .show(ui, |ui| {
                 ui.set_min_width(w);
@@ -452,40 +453,42 @@ fn render_main(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
     // ── Search bar ────────────────────────────────────────────────────────────
     egui::Frame::default()
         .fill(theme::BG)
-        .inner_margin(egui::Margin { left: 14, right: 14, top: 8, bottom: 0 })
+        .inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 6 })
         .show(ui, |ui| {
             ui.set_min_width(w);
             egui::Frame::default()
-                .fill(theme::SURFACE)
+                .fill(theme::SURFACE2)
                 .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                .corner_radius(theme::cr(6))
-                .inner_margin(egui::Margin::symmetric(10, 7))
+                .corner_radius(theme::cr(8))
+                .inner_margin(egui::Margin { left: 12, right: 12, top: 7, bottom: 7 })
                 .show(ui, |ui| {
-                    ui.set_min_width(w - 28.0);
+                    ui.set_min_width(w - 20.0);
                     let resp = ui.add(
                         egui::TextEdit::singleline(&mut app.search)
-                            .hint_text("Search games…")
+                            .hint_text("🔍  Search 2000+ games…")
                             .desired_width(f32::INFINITY)
                             .font(theme::font_body())
                             .text_color(theme::TEXT)
                             .frame(false),
                     );
-                    if resp.changed() {
-                        app.rebuild_filter();
-                    }
+                    if resp.changed() { app.rebuild_filter(); }
                 });
         });
 
     // Count
     egui::Frame::default()
-        .inner_margin(egui::Margin { left: 16, right: 16, top: 5, bottom: 5 })
+        .inner_margin(egui::Margin { left: 14, right: 14, top: 2, bottom: 5 })
         .show(ui, |ui| {
             ui.set_min_width(w);
-            ui.label(
-                RichText::new(format!("{} games", app.filtered.len()))
-                    .color(theme::TEXT_DIM)
-                    .font(theme::font_small()),
-            );
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{} games", app.filtered.len()))
+                    .color(theme::TEXT_DIM).font(theme::font_small()));
+                if !app.search.is_empty() && app.filtered.len() < app.games.len() {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(format!("of {}", app.games.len()))
+                        .color(theme::TEXT_DIM).font(theme::font_small()));
+                }
+            });
         });
 
     let r = ui.available_rect_before_wrap();
@@ -498,6 +501,7 @@ fn render_main(ui: &mut egui::Ui, app: &mut App, ctx: &egui::Context) {
         app.launch(idx);
     }
 }
+
 
 // ── Settings overlay ─────────────────────────────────────────────────────────
 

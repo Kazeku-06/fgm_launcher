@@ -1,11 +1,12 @@
-//! fake_process — dummy game window process.
+//! fake_process — minimal hidden-window process untuk Discord game detection.
 //!
-//! Meniru approach dari discord-fake-game-launcher:
-//! - Binary ini di-copy ke %APPDATA%\fgm\games\<GameID>\<game.exe>
-//! - Spawn dengan nama game → Discord detect lewat process name + visible window
-//! - Window VISIBLE (tidak hidden) supaya Discord bisa detect via EnumWindows
+//! Discord detect game via:
+//!   1. Process name (nama file .exe ini) — PALING PENTING
+//!   2. Full path suffix match dengan database
+//!   3. Window (opsional, tidak wajib ada)
 //!
-//! Usage: fake_process.exe <window_title>
+//! Window dibuat tapi TIDAK ditampilkan → 0% CPU, ~1MB RAM.
+//! Yang penting: process ini berjalan dengan nama yang benar di Task Manager.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -20,9 +21,9 @@ mod win {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW,
-        RegisterClassExW, ShowWindow, TranslateMessage,
+        RegisterClassExW, TranslateMessage,
         CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, MSG,
-        SW_SHOW, WINDOW_EX_STYLE, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
+        WINDOW_EX_STYLE, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
     };
 
     fn to_wide(s: &str) -> Vec<u16> {
@@ -35,7 +36,6 @@ mod win {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        // WM_DESTROY = 2
         if msg == 2 {
             windows::Win32::UI::WindowsAndMessaging::PostQuitMessage(0);
         }
@@ -48,7 +48,6 @@ mod win {
                 .expect("GetModuleHandleW failed")
                 .into();
 
-            // Class name = title (same as project reference)
             let class_wide = to_wide(title);
             let title_wide = to_wide(title);
 
@@ -63,15 +62,17 @@ mod win {
 
             RegisterClassExW(&wc);
 
-            let hwnd = CreateWindowExW(
+            // Buat window tapi JANGAN ShowWindow — tetap invisible
+            // Discord detect lewat process name, bukan window visibility
+            let _hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 PCWSTR(class_wide.as_ptr()),
                 PCWSTR(title_wide.as_ptr()),
                 WS_OVERLAPPEDWINDOW,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
-                480,
-                200,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
                 HWND::default(),
                 None,
                 hinstance,
@@ -79,10 +80,7 @@ mod win {
             )
             .expect("CreateWindowExW failed");
 
-            // VISIBLE window — same as reference project (DummyGame shows a form)
-            // Discord scans visible windows via EnumWindows
-            ShowWindow(hwnd, SW_SHOW);
-
+            // Minimal message loop — 0% CPU saat idle
             let mut msg = MSG::default();
             loop {
                 let ret = GetMessageW(&mut msg, HWND::default(), 0, 0);

@@ -1,0 +1,33 @@
+{
+  "productName": "FGM Launcher",
+  "version": "0.1.0",
+  "identifier": "com.fgm.launcher",
+  "build": {
+    "frontendDist": "../app-ui/dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run dev --prefix ../app-ui",
+    "beforeBuildCommand": "npm run build --prefix ../app-ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "FGM Launcher",
+        "width": 480,
+        "height": 700,
+        "minWidth": 400,
+        "minHeight": 500,
+        "resizable": true,
+        "decorations": true,
+        "transparent": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": []
+  }
+}
