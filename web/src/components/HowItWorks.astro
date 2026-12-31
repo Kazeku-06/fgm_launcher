@@ -2,23 +2,28 @@
 const steps = [
   {
     num: "01",
-    title: "Open FGM Launcher",
-    desc: "Launch the app. It fetches Discord's game list in the background — cached for 6 hours so it's instant on repeat opens.",
+    title: "Download & run",
+    desc: "Download fgm-launcher.exe and run it. If Windows shows a SmartScreen warning, click \"More info\" → \"Run anyway\" — this is normal for unsigned open-source apps.",
   },
   {
     num: "02",
-    title: "Pick a game",
-    desc: "Search from 2000+ titles. FGM finds the exact executable name Discord uses to detect that game.",
+    title: "Game list loads automatically",
+    desc: "The app fetches Discord's full detectable-games list in the background. 2000+ titles, cached for 6 hours so it's instant on repeat opens.",
   },
   {
     num: "03",
-    title: "Hit Play",
-    desc: "A tiny background process spins up and creates a hidden window matching the game's signature. Discord sees it immediately.",
+    title: "Search and pick a game",
+    desc: "Type any game name. FGM finds the exact executable name and path structure Discord uses to detect that game.",
   },
   {
     num: "04",
+    title: "Hit Play",
+    desc: "A tiny background process spawns at the exact path Discord expects, with a visible window. Discord scans running processes every ~15 seconds and picks it up.",
+  },
+  {
+    num: "05",
     title: "Stop anytime",
-    desc: "Hit Stop or right-click the tray icon. The process is killed instantly and your status clears.",
+    desc: "Hit Stop. The process is killed instantly, the temp file is deleted, and your Discord status clears within seconds.",
   },
 ];
 ---
@@ -26,10 +31,10 @@ const steps = [
 <section class="how" id="how-it-works">
   <div class="inner">
     <div class="section-label">How it works</div>
-    <h2>Four steps,<br /><span class="muted">ten seconds.</span></h2>
+    <h2>Five steps,<br /><span class="muted">thirty seconds.</span></h2>
 
     <div class="steps">
-      {steps.map((s, i) => (
+      {steps.map((s) => (
         <div class="step">
           <div class="step-num">{s.num}</div>
           <div class="step-content">
@@ -40,11 +45,24 @@ const steps = [
       ))}
     </div>
 
-    <div class="tech-note">
-      <code>fake_process.exe</code> creates a hidden Win32 window via
-      <code>CreateWindowExW</code> — Discord's
-      <code>EnumWindows</code> scanner picks it up without the window
-      ever being shown.
+    <div class="tech-notes">
+      <div class="tech-note">
+        <div class="tech-note-label">Detection mechanism</div>
+        Discord scans all running processes every ~15 seconds and matches
+        executable paths against its internal database using suffix matching —
+        e.g. <code>win64/game.exe</code> matches any process whose path ends with
+        that string. FGM copies the helper binary to the exact path Discord expects,
+        then spawns it with a visible window so Discord's <code>EnumWindows</code>
+        scan also finds it.
+      </div>
+      <div class="tech-note">
+        <div class="tech-note-label">Why SmartScreen shows a warning</div>
+        Windows SmartScreen flags executables that don't have a code signing
+        certificate or enough download reputation. FGM is an unsigned open-source
+        app — no data is collected, no network calls are made except to
+        <code>discord.com/api/v9/applications/detectable</code>.
+        Source code is fully auditable on GitHub.
+      </div>
     </div>
   </div>
 </section>
@@ -143,15 +161,31 @@ const steps = [
     line-height: 1.65;
   }
 
-  .tech-note {
+  .tech-notes {
     margin-top: 56px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .tech-note {
     padding: 20px 24px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     font-size: 13px;
     color: var(--text-muted);
-    line-height: 1.65;
+    line-height: 1.7;
+  }
+
+  .tech-note-label {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 8px;
   }
 
   code {

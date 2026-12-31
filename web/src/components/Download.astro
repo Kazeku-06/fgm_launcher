@@ -31,14 +31,23 @@ const VERSION = "0.3.0";
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M2 7l3.5 3.5L12 3"/>
             </svg>
-            Discord with Activity Status enabled
+            Discord — Settings → Activity Privacy → enable activity sharing
           </div>
-          <div class="req-item" style="color: var(--text-dim); margin-top: 8px; font-size: 12px; line-height: 1.5;">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
-              <circle cx="7" cy="7" r="5"/><path d="M7 5v2.5M7 9.5v.01"/>
+        </div>
+
+        <div class="smartscreen-note">
+          <div class="smartscreen-title">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="7" cy="7" r="5.5"/>
+              <path d="M7 4.5v3M7 9.5v.5"/>
             </svg>
-            If Windows shows a SmartScreen warning, click <strong style="color: var(--text-muted)">"More info"</strong> → <strong style="color: var(--text-muted)">"Run anyway"</strong>. This is normal for unsigned open-source apps.
+            Windows SmartScreen warning?
           </div>
+          <p>
+            This is normal for unsigned open-source apps. Click
+            <strong>"More info"</strong> then <strong>"Run anyway"</strong>
+            — the app is safe and source code is fully public on GitHub.
+          </p>
         </div>
       </div>
 
@@ -160,6 +169,41 @@ const VERSION = "0.3.0";
   }
 
   .req-item svg { color: var(--text-dim); flex-shrink: 0; }
+
+  .smartscreen-note {
+    margin-top: 20px;
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .smartscreen-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .smartscreen-title svg { color: var(--text-dim); flex-shrink: 0; }
+
+  .smartscreen-note p {
+    font-size: 12px;
+    color: var(--text-dim);
+    line-height: 1.6;
+    margin: 0;
+    padding-left: 21px;
+  }
+
+  .smartscreen-note strong {
+    color: var(--text-muted);
+    font-weight: 500;
+  }
 
   .download-box {
     background: var(--surface);
