@@ -85,8 +85,9 @@ async fn search_games(
 
 #[derive(Serialize)]
 struct ActiveGame {
-    name:    String,
-    elapsed: String,
+    name:      String,
+    elapsed:   String,
+    cover_url: Option<String>,
 }
 
 #[tauri::command]
@@ -108,11 +109,12 @@ async fn play_game(
         .ok_or("No executable found for this game")?
         .to_owned();
 
-    let game_name = game.name.clone();
+    let game_name  = game.name.clone();
     let game_id_str = game.id.clone();
+    let cover_url   = game.cover_url();
 
     let fg = FakeGame::start(&game_name, &game_id_str, &exe)?;
-    let result = ActiveGame { name: game_name, elapsed: "00m 00s".into() };
+    let result = ActiveGame { name: game_name, elapsed: "00m 00s".into(), cover_url };
     st.active = Some(fg);
     Ok(result)
 }
@@ -138,9 +140,26 @@ async fn get_active(state: State<'_, SharedState>) -> Result<Option<ActiveGame>,
         }
         let elapsed = fg.elapsed_str();
         let name    = fg.game_name.clone();
-        return Ok(Some(ActiveGame { name, elapsed }));
+        let cover = st.games.iter().find(|g| g.name == name).and_then(|g| g.cover_url());
+        return Ok(Some(ActiveGame { name, elapsed, cover_url: cover }));
     }
     Ok(None)
+}
+
+// ── Window controls ───────────────────────────────────────────────────────────
+
+#[tauri::command]
+async fn window_minimize(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.minimize();
+    }
+}
+
+#[tauri::command]
+async fn window_close(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.close();
+    }
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────────
@@ -157,6 +176,8 @@ fn main() {
             play_game,
             stop_game,
             get_active,
+            window_minimize,
+            window_close,
         ])
         .setup(|app| {
             let win = app.get_webview_window("main").unwrap();
