@@ -1,12 +1,11 @@
-//! fake_process — minimal hidden-window process untuk Discord game detection.
+//! fake_process — visible GUI window process untuk Discord game detection.
 //!
-//! Discord detect game via:
-//!   1. Process name (nama file .exe ini) — PALING PENTING
-//!   2. Full path suffix match dengan database
-//!   3. Window (opsional, tidak wajib ada)
+//! Discord mensyaratkan DUA hal:
+//!   1. Process name cocok dengan database (.exe name)
+//!   2. Visible GUI window dari process tersebut (PE subsystem = 2)
 //!
-//! Window dibuat tapi TIDAK ditampilkan → 0% CPU, ~1MB RAM.
-//! Yang penting: process ini berjalan dengan nama yang benar di Task Manager.
+//! Window ditampilkan (ShowWindow) agar Discord bisa detect.
+//! Window kecil dan minimized supaya tidak ganggu user.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -21,8 +20,8 @@ mod win {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW,
-        RegisterClassExW, TranslateMessage,
-        CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, MSG,
+        RegisterClassExW, ShowWindow, TranslateMessage,
+        CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, MSG, SW_SHOWMINNOACTIVE,
         WINDOW_EX_STYLE, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
     };
 
@@ -62,9 +61,7 @@ mod win {
 
             RegisterClassExW(&wc);
 
-            // Buat window tapi JANGAN ShowWindow — tetap invisible
-            // Discord detect lewat process name, bukan window visibility
-            let _hwnd = CreateWindowExW(
+            let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 PCWSTR(class_wide.as_ptr()),
                 PCWSTR(title_wide.as_ptr()),
@@ -80,7 +77,11 @@ mod win {
             )
             .expect("CreateWindowExW failed");
 
-            // Minimal message loop — 0% CPU saat idle
+            // Tampilkan window minimized — Discord scan via EnumWindows,
+            // window harus visible agar terdeteksi. SW_SHOWMINNOACTIVE
+            // membuka window di taskbar tanpa steal focus.
+            ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+
             let mut msg = MSG::default();
             loop {
                 let ret = GetMessageW(&mut msg, HWND::default(), 0, 0);
