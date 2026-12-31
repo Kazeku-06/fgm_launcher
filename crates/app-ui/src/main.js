@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import "./style.css";
 
 // ── SVG icons (defined as constants to avoid template literal issues) ─────────
 const ICON_REFRESH = '<svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 7.5A6 6 0 1 0 3 3.5"/><path d="M1 1.5v2.5h2.5"/></svg>';
