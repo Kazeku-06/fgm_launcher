@@ -68,6 +68,12 @@ jobs:
         working-directory: crates/app-ui
         run: npm run build
 
+      - name: Verify frontend dist
+        run: |
+          if (!(Test-Path "crates/app-ui/dist/index.html")) { Write-Error "dist/index.html not found!"; exit 1 }
+          Write-Host "dist contents:"
+          Get-ChildItem "crates/app-ui/dist" -Recurse | Select-Object FullName
+
       - name: Install Tauri CLI
         run: npm install -g @tauri-apps/cli@2
 
