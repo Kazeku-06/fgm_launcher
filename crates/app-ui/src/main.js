@@ -128,9 +128,14 @@ async function init() {
   try {
     allGames = await invoke("load_games");
     filtered = allGames;
-    clearStatus();
+    if (allGames.length === 0) {
+      setStatus("error", "No games loaded — check internet connection");
+    } else {
+      clearStatus();
+    }
     render();
   } catch (e) {
+    console.error("load_games failed:", e);
     setStatus("error", `Failed to load: ${e}`);
     render();
   }

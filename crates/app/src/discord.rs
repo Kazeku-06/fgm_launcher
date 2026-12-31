@@ -101,15 +101,23 @@ pub fn fetch_games() -> Result<Vec<Game>, String> {
 
     let client = reqwest::blocking::Client::builder()
         .timeout(FETCH_TIMEOUT)
-        .user_agent("fgm-launcher/0.1")
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+        .gzip(true)
         .build()
         .map_err(|e| e.to_string())?;
 
     let mut last_err = String::new();
     for attempt in 1..=3u8 {
-        match client.get(ENDPOINT).send() {
+        match client.get(ENDPOINT)
+            .header("Accept", "application/json")
+            .header("Accept-Encoding", "gzip, deflate")
+            .send()
+        {
             Ok(resp) if resp.status().is_success() => {
-                let games: Vec<Game> = resp.json().map_err(|e| e.to_string())?;
+                // Read as text first, then parse — avoids gzip decode issues
+                let text = resp.text().map_err(|e| format!("read error: {e}"))?;
+                let games: Vec<Game> = serde_json::from_str(&text)
+                    .map_err(|e| format!("parse error: {e} (first 200 chars: {})", &text[..text.len().min(200)]))?;
                 let games: Vec<Game> = games.into_iter().filter(|g| !g.executables.is_empty()).collect();
                 save_cache(&games);
                 return Ok(games);
