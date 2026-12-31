@@ -23,8 +23,40 @@ jobs:
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
 
-      - name: Build fake-process
+      - name: Build fake-process first
         run: cargo build --release -p fake-process
+
+      - name: Generate icons
+        shell: python
+        run: |
+          import struct, zlib, os
+          os.makedirs('crates/app/icons', exist_ok=True)
+          def make_png(w, h, pixels):
+              def chunk(name, data):
+                  c = zlib.crc32(name + data) & 0xffffffff
+                  return struct.pack('>I', len(data)) + name + data + struct.pack('>I', c)
+              raw = b''
+              for row in pixels:
+                  raw += b'\x00' + bytes([v for px in row for v in px])
+              return (b'\x89PNG\r\n\x1a\n'
+                      + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                      + chunk(b'IDAT', zlib.compress(raw, 9))
+                      + chunk(b'IEND', b''))
+          def make_ico(png_data):
+              header = struct.pack('<HHH', 0, 1, 1)
+              entry  = struct.pack('<BBBBHHII', 32, 32, 0, 0, 1, 32, len(png_data), 22)
+              return header + entry + png_data
+          size = 32
+          bg, fg = (17,17,17), (232,232,232)
+          pixels = [[bg]*size for _ in range(size)]
+          for y in range(6, 26): pixels[y][8] = fg
+          for x in range(8, 20): pixels[6][x] = fg; pixels[14][x] = fg
+          png = make_png(size, size, pixels)
+          open('crates/app/icons/icon.png','wb').write(png)
+          open('crates/app/icons/32x32.png','wb').write(png)
+          open('crates/app/icons/128x128.png','wb').write(png)
+          open('crates/app/icons/icon.ico','wb').write(make_ico(png))
+          print("Icons created.")
 
       - name: Install frontend deps
         working-directory: crates/app-ui
@@ -36,7 +68,7 @@ jobs:
 
       - name: Install Tauri CLI
         run: npm install -g @tauri-apps/cli@2
-        
+
       - name: Build Tauri app
         working-directory: crates/app
         run: tauri build --no-bundle
