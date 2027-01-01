@@ -6,29 +6,26 @@ A minimal Windows desktop app that makes Discord show any game as "currently pla
 
 ## How it works
 
-Discord detects games by scanning all running windows via `EnumWindows`. It matches each window's **class name** and **title** against its internal database of known game executables.
+Discord detects games by scanning all running windows via `EnumWindows`. It matches each window's **executable name** and **window title** against its internal database of known games.
 
 FGM Launcher exploits this:
 
 1. It fetches Discord's public detectable-games list from `discord.com/api/v9/applications/detectable`.
-2. When you pick a game and hit **Play**, it spawns a tiny helper process (`fake_process.exe`) that creates a hidden window with the matching class name and title.
-3. Discord sees the window and starts showing the game on your profile.
-4. When you hit **Stop**, the helper is killed and Discord stops detecting it.
-
-`fake_process.exe` uses ~1–2 MB RAM and 0% CPU — it just sits in a Windows message loop.
+2. When you pick a game and hit **Play**, it copies a tiny helper executable (`fake_process.exe`) into a folder structure that matches the game's database entry, then spawns it with the game's display name as an argument.
+3. The helper creates a hidden window with the matching title and sits in a Windows message loop (~1–2 MB RAM, 0% CPU).
+4. Discord sees the window and starts showing the game on your profile.
+5. When you hit **Stop**, the helper is killed and the planted file is removed.
 
 ---
 
 ## Features
 
-- **Full game list** — sourced directly from Discord's API (~2 000+ games)
+- **Full game list** — sourced directly from Discord's API (2 000+ games)
 - **Fuzzy search** — find any game instantly
-- **Cover art** — loaded from Discord's CDN, cached in memory
+- **Cover art** — loaded from Discord's CDN
 - **Elapsed timer** — shows how long the session has been running
-- **Persistent cache** — game list is cached for 6 hours so it doesn't re-fetch every launch
-- **System tray** — minimises to tray, double-click to restore
-- **Startup option** — optional Windows registry startup entry
-- **Settings panel** — toggle display options and startup behaviour
+- **Persistent cache** — game list cached for 6 hours, stale-cache fallback when offline
+- **Custom titlebar** — frameless window with minimize/close controls
 
 ---
 
@@ -39,64 +36,68 @@ fgm-launcher/
 ├── Cargo.toml                        ← Cargo workspace
 ├── README.md
 └── crates/
-    ├── launcher/                     ← Main UI binary
+    ├── app/                          ← Main Tauri app (Rust backend)
     │   ├── Cargo.toml
-    │   ├── build.rs                  ← Windows manifest (DPI awareness)
+    │   ├── tauri.conf.json
+    │   ├── build.rs                  ← Embeds fake_process.exe at compile time
     │   └── src/
-    │       ├── main.rs               ← App state + eframe entry point
+    │       ├── main.rs               ← App state + Tauri commands
     │       ├── discord.rs            ← Fetch + disk-cache game list
     │       ├── faker.rs              ← Spawn/kill fake_process child
-    │       ├── cover.rs              ← Async cover art loader
-    │       ├── settings.rs           ← Persistent settings + registry
-    │       ├── tray.rs               ← System tray icon + menu
-    │       └── ui/
-    │           ├── mod.rs
-    │           ├── theme.rs          ← Colour palette + egui visuals
-    │           ├── widgets.rs        ← Reusable widget helpers
-    │           ├── game_list.rs      ← Virtualised game list
-    │           └── settings_panel.rs ← Settings drawer
+    │       └── embed.rs              ← Extract embedded helper to disk
+    ├── app-ui/                       ← Frontend (Vite + vanilla JS)
+    │   ├── package.json
+    │   ├── vite.config.js
+    │   ├── index.html
+    │   └── src/
+    │       ├── main.js               ← UI rendering + Tauri invoke calls
+    │       └── style.css
     └── fake-process/                 ← Tiny helper binary
         ├── Cargo.toml
         └── src/
-            └── main.rs               ← Creates hidden window + message loop
+            └── main.rs               ← Creates visible window + message loop
 ```
 
 ---
 
 ## Build
 
-Requires Rust 1.78+ and a Windows target.
+> **Note:** the app only targets Windows and is built via GitHub Actions. Local builds require additional setup (see below).
+
+### Requirements
+
+- Rust 1.78+ with the `x86_64-pc-windows-msvc` toolchain
+- Node.js 22+
+- Tauri CLI v2: `npm install -g @tauri-apps/cli@2`
+
+### Steps
 
 ```powershell
-# Debug (fast compile, console window visible)
-cargo build
+# 1. Build the helper binary first (embed step depends on it)
+cargo build --release -p fake-process
 
-# Release (optimised, no console window)
-cargo build --release
+# 2. Install frontend dependencies
+cd crates/app-ui
+npm install
+
+# 3. Build the frontend
+npm run build
+cd ../..
+
+# 4. Build the Tauri app
+cd crates/app
+tauri build --no-bundle
 ```
 
-Both binaries must be in the **same folder** when running:
-
-```
-fgm-launcher.exe
-fake_process.exe
-```
-
-### Cross-compile from Linux/macOS
-
-```bash
-rustup target add x86_64-pc-windows-gnu
-cargo build --release --target x86_64-pc-windows-gnu
-```
+The output binary is `target/release/fgm-app.exe`. Rename it to `fgm-launcher.exe` before distributing.
 
 ---
 
-## Cache & settings paths
+## Cache path
 
 | File | Path |
 |------|------|
-| Game list cache | `%APPDATA%\fgm-launcher\cache\games_cache.json` |
-| Settings | `%APPDATA%\fgm-launcher\config\settings.json` |
+| Game list cache | `%APPDATA%\com.fgm.launcher\cache\games_cache.json` |
 
 ---
 
@@ -105,3 +106,4 @@ cargo build --release --target x86_64-pc-windows-gnu
 - This only affects your own Discord profile — nobody else's.
 - Discord's game detection only triggers when "Display current activity as a status message" is enabled in Discord → Settings → Activity Privacy.
 - The app needs internet access on first launch (or after the 6-hour cache expires) to fetch the game list.
+- The distributed `.exe` is unsigned, so Windows SmartScreen may show a warning on first run. Click "More info → Run anyway" to proceed.
