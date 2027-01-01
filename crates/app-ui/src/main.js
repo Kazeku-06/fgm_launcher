@@ -16,9 +16,14 @@ let allGames    = [];
 let filtered    = [];
 let activeGame  = null;
 let searchQuery = "";
-let elapsedTimer = null;
-let elapsedSecs  = 0;
-let settingsOpen = false;
+let elapsedTimer  = null;
+let elapsedSecs   = 0;
+let settingsOpen  = false;
+let searchDebounce = null;
+
+// ── Virtual scroll ────────────────────────────────────────────────────────────
+const PAGE = 80;       // rows rendered at a time
+let   renderOffset = 0; // index of first rendered row
 
 const settings = {
   launchOnStartup: false,
@@ -154,7 +159,22 @@ function updateGameList() {
     return;
   }
 
-  list.innerHTML = filtered.map(g => {
+  renderOffset = 0;
+  renderRows(list, true);
+
+  // Load more on scroll
+  list.onscroll = () => {
+    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 120) {
+      renderRows(list, false);
+    }
+  };
+}
+
+function renderRows(list, reset) {
+  const slice = filtered.slice(renderOffset, renderOffset + PAGE);
+  if (slice.length === 0) return;
+
+  const html = slice.map(g => {
     const isActive  = activeGame && activeGame.id === g.id;
     const coverHtml = g.cover_url
       ? `<img src="${esc(g.cover_url)}" alt="" loading="lazy" onerror="this.style.display='none';this.parentElement.textContent='${esc((g.name[0]||'?').toUpperCase())}'">`
@@ -177,6 +197,14 @@ function updateGameList() {
       ${actionHtml}
     </div>`;
   }).join("");
+
+  if (reset) {
+    list.innerHTML = html;
+  } else {
+    list.insertAdjacentHTML("beforeend", html);
+  }
+
+  renderOffset += slice.length;
 }
 
 function updateMeta() {
@@ -261,7 +289,8 @@ function bindStaticEvents() {
   // Search
   document.getElementById("search-input")?.addEventListener("input", (e) => {
     searchQuery = e.target.value;
-    doSearch();
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(doSearch, 120);
   });
 
   // Game list (event delegation — stays bound even after innerHTML update)
