@@ -115,8 +115,8 @@ function updateLogo() {
   const logo = document.getElementById("logo-area");
   if (!logo) return;
   logo.innerHTML = activeGame
-    ? 'FGM <span class="logo-dot"></span> <span class="live-badge"><span class="live-dot"></span>LIVE</span>'
-    : 'FGM <span class="logo-dot"></span>';
+    ? 'FGM<span class="logo-dot"></span> <span class="live-badge"><span class="live-dot"></span>Live</span>'
+    : 'FGM<span class="logo-dot"></span>';
 }
 
 function updateBanner() {
