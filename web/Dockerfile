@@ -7,6 +7,11 @@ COPY package.json ./
 RUN npm install
 
 COPY . .
+
+# Injected by CI from tauri.conf.json — fallback to 0.4.0 for local builds
+ARG PUBLIC_APP_VERSION=0.4.0
+ENV PUBLIC_APP_VERSION=$PUBLIC_APP_VERSION
+
 RUN npm run build
 
 # ── Stage 2: Serve ────────────────────────────────────────────────────────────

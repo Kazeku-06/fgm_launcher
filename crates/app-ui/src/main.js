@@ -66,7 +66,7 @@ function buildShell() {
       <span class="footer-stat" id="footer-stat-elapsed" style="display:none"></span>
       <div class="footer-sep" id="footer-sep" style="display:none"></div>
       <span class="footer-stat" id="footer-stat-total"></span>
-      <span class="footer-version">v0.3.0</span>
+      <span class="footer-version">v0.4.0</span>
     </div>
     <div class="settings-panel" id="settings-panel">
       <div class="settings-header">
@@ -99,7 +99,7 @@ function buildShell() {
         </div>
       </div>
       <div class="settings-footer">
-        <div class="settings-version">FGM Launcher v0.3.0 &middot; GPL-3.0</div>
+        <div class="settings-version">FGM Launcher v0.4.0 &middot; GPL-3.0</div>
       </div>
     </div>
   `;

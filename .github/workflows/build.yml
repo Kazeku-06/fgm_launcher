@@ -91,17 +91,26 @@ jobs:
           source: "fgm-launcher.exe"
           target: "${{ secrets.SERVER_PATH }}/releases/"
 
-      # Check if web/ source changed in this push
-      - name: Check if web/ changed
+      # Check if web/ or app version changed in this push
+      - name: Check if web rebuild needed
         id: web
         run: |
-          if git diff --name-only HEAD~1 HEAD | grep -q '^web/'; then
+          CHANGED=$(git diff --name-only HEAD~1 HEAD)
+          if echo "$CHANGED" | grep -qE '^web/|^crates/app/tauri\.conf\.json'; then
             echo "changed=true" >> $GITHUB_OUTPUT
           else
             echo "changed=false" >> $GITHUB_OUTPUT
           fi
 
-      # Only runs when web/ actually changed — copy source then rebuild container
+      # Read version from tauri.conf.json and pass as env to web build
+      - name: Read app version
+        if: steps.web.outputs.changed == 'true'
+        id: version
+        run: |
+          VERSION=$(jq -r '.version' crates/app/tauri.conf.json)
+          echo "value=$VERSION" >> $GITHUB_OUTPUT
+
+      # Only runs when web/ actually changed or version bumped — copy source then rebuild container
       - name: Copy web/ source to server
         if: steps.web.outputs.changed == 'true'
         uses: appleboy/scp-action@v0.1.7
@@ -124,5 +133,5 @@ jobs:
           script: |
             cd ${{ secrets.SERVER_PATH }}
             mkdir -p releases
-            podman-compose build --no-cache
-            podman-compose up -d
+            PUBLIC_APP_VERSION=${{ steps.version.outputs.value }} podman-compose build --no-cache
+            podman-compose up -d --remove-orphans

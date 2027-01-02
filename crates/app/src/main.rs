@@ -6,7 +6,7 @@ mod faker;
 
 use faker::FakeGame;
 use fuzzy_matcher::{skim::SkimMatcherV2, FuzzyMatcher};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
