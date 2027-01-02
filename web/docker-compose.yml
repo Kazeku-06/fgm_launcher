@@ -2,7 +2,8 @@ services:
   web:
     build: .
     ports:
-      - "6186:80"
+      - "6186:8080"
     restart: unless-stopped
     volumes:
+      # .exe files dropped here by CI — no container rebuild needed on new release
       - ./releases:/usr/share/nginx/html/releases
