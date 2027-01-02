@@ -7,9 +7,9 @@ on:
 
 # SERVER_PATH = /home/nopall/prod/fgm-launcher/web
 # Structure on server:
-#   /home/nopall/prod/fgm-launcher/
-#   └── web/                   ← docker-compose.yml lives here
-#       └── releases/          ← .exe dropped here, mounted into container
+#   /home/nopall/prod/fgm-launcher/   ← git clone lives here
+#   └── web/                          ← docker-compose.yml
+#       └── releases/                 ← .exe dropped here, volume-mounted
 
 jobs:
   # ── Job 1: Build Windows binary ──────────────────────────────────────────────
@@ -102,7 +102,7 @@ jobs:
             echo "changed=false" >> $GITHUB_OUTPUT
           fi
 
-      # Read version from tauri.conf.json and pass as env to web build
+      # Read version from tauri.conf.json
       - name: Read app version
         if: steps.web.outputs.changed == 'true'
         id: version
@@ -110,19 +110,8 @@ jobs:
           VERSION=$(jq -r '.version' crates/app/tauri.conf.json)
           echo "value=$VERSION" >> $GITHUB_OUTPUT
 
-      # Only runs when web/ actually changed or version bumped — copy source then rebuild container
-      - name: Copy web/ source to server
-        if: steps.web.outputs.changed == 'true'
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          port: ${{ secrets.SERVER_PORT }}
-          source: "web/"
-          target: "${{ secrets.SERVER_PATH }}/../"
-
-      - name: Rebuild and restart web container
+      # git pull on server then rebuild container — no SCP needed for web source
+      - name: Pull latest and rebuild web container
         if: steps.web.outputs.changed == 'true'
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -131,7 +120,9 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_PORT }}
           script: |
-            cd ${{ secrets.SERVER_PATH }}
-            mkdir -p releases
+            cd ${{ secrets.SERVER_PATH }}/../
+            git pull origin master
+            mkdir -p web/releases
+            cd web
             PUBLIC_APP_VERSION=${{ steps.version.outputs.value }} podman-compose build --no-cache
             podman-compose up -d --remove-orphans
