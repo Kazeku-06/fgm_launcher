@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./style.css";
 
 // ── SVG icons (defined as constants to avoid template literal issues) ─────────
@@ -446,4 +447,5 @@ function esc(str) {
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
 buildShell();
+getCurrentWindow().show();
 init();
