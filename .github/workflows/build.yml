@@ -48,7 +48,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ""
 
-      - name: Rename binary
+      - name: Rename and package binary
         run: copy target\release\fgm-app.exe fgm-launcher.exe
 
       - name: Upload artifact
