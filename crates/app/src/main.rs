@@ -49,7 +49,7 @@ impl From<&discord::Game> for GameDto {
 
 #[tauri::command]
 async fn load_games(state: State<'_, SharedState>) -> Result<Vec<GameDto>, String> {
-    let games = tokio::task::spawn_blocking(discord::fetch_games)
+    let games = tauri::async_runtime::spawn_blocking(discord::fetch_games)
         .await
         .map_err(|e| e.to_string())??;
     let dtos: Vec<GameDto> = games.iter().map(GameDto::from).collect();
@@ -59,7 +59,7 @@ async fn load_games(state: State<'_, SharedState>) -> Result<Vec<GameDto>, Strin
 
 #[tauri::command]
 async fn refresh_games(state: State<'_, SharedState>) -> Result<Vec<GameDto>, String> {
-    let games = tokio::task::spawn_blocking(discord::force_refresh)
+    let games = tauri::async_runtime::spawn_blocking(discord::force_refresh)
         .await
         .map_err(|e| e.to_string())??;
     let dtos: Vec<GameDto> = games.iter().map(GameDto::from).collect();
